@@ -1,0 +1,13 @@
+﻿__pycache__/
+*.egg-info/
+node_modules/
+benchmarks/juice-shop/
+benchmarks/results/
+benchmarks/ground_truth_juiceshop.json
+*.sarif
+*.jsonl
+report.html
+live.html
+juice.html
+live.md
+juice.zip

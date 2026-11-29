@@ -1,0 +1,38 @@
+import io
+import xml.sax
+import xml.sax.handler
+
+import defusedxml.ElementTree as DET
+from flask import Blueprint, request
+from lxml import etree
+
+bp = Blueprint("xml_import", __name__)
+
+
+@bp.route("/import", methods=["POST"])
+def import_xml():
+    parser = etree.XMLParser(resolve_entities=True, no_network=False)
+    root = etree.fromstring(request.data, parser)
+    return root.tag
+
+
+@bp.route("/import/sax", methods=["POST"])
+def import_sax():
+    parser = xml.sax.make_parser()
+    parser.setFeature(xml.sax.handler.feature_external_ges, True)
+    parser.setContentHandler(xml.sax.ContentHandler())
+    parser.parse(io.BytesIO(request.data))
+    return "ok"
+
+
+@bp.route("/import/v2", methods=["POST"])
+def import_v2():
+    root = DET.fromstring(request.data)
+    return root.tag
+
+
+@bp.route("/import/v3", methods=["POST"])
+def import_v3():
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    root = etree.fromstring(request.data, parser)
+    return root.tag

@@ -1,0 +1,1302 @@
+[
+  {
+    "id": "JS-XSS-02",
+    "label": "vuln",
+    "cwe": "CWE-79",
+    "language": "js/ts",
+    "category": "XSS",
+    "class": "taint",
+    "tags": [
+      "angular",
+      "callback",
+      "decorators"
+    ],
+    "file": "js-target/frontend/search-result.component.ts",
+    "line": 17,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-XSS-03",
+    "label": "vuln",
+    "cwe": "CWE-79",
+    "language": "js/ts",
+    "category": "XSS",
+    "class": "taint",
+    "tags": [
+      "angular",
+      "destructuring",
+      "dom-sink"
+    ],
+    "file": "js-target/frontend/track-result.component.ts",
+    "line": 13,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-XSS-S3",
+    "label": "safe",
+    "cwe": "CWE-79",
+    "language": "js/ts",
+    "category": "XSS",
+    "safe_pattern": "text-content",
+    "tags": [
+      "angular",
+      "destructuring",
+      "dom-sink"
+    ],
+    "file": "js-target/frontend/track-result.component.ts",
+    "line": 14,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-SQLI-03",
+    "label": "vuln",
+    "cwe": "CWE-89",
+    "language": "js/ts",
+    "category": "SQL injection",
+    "class": "taint",
+    "tags": [
+      "cross-file",
+      "async",
+      "string-concat"
+    ],
+    "file": "js-target/lib/dataAccess.ts",
+    "line": 6,
+    "alt_sites": [
+      {
+        "file": "js-target/routes/passwordReset.ts",
+        "line": 10
+      }
+    ]
+  },
+  {
+    "id": "JS-SQLI-S1",
+    "label": "safe",
+    "cwe": "CWE-89",
+    "language": "js/ts",
+    "category": "SQL injection",
+    "safe_pattern": "replacements",
+    "tags": [
+      "cross-file",
+      "async"
+    ],
+    "file": "js-target/lib/dataAccess.ts",
+    "line": 10,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-AUTH-01",
+    "label": "vuln",
+    "cwe": "CWE-798",
+    "language": "js/ts",
+    "category": "Broken authentication",
+    "class": "config",
+    "tags": [],
+    "file": "js-target/lib/insecurity.ts",
+    "line": 8,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-AUTH-02",
+    "label": "vuln",
+    "cwe": "CWE-328",
+    "language": "js/ts",
+    "category": "Broken authentication",
+    "class": "config",
+    "tags": [],
+    "file": "js-target/lib/insecurity.ts",
+    "line": 10,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-AUTH-03",
+    "label": "vuln",
+    "cwe": "CWE-347",
+    "language": "js/ts",
+    "category": "Broken authentication",
+    "class": "config",
+    "tags": [],
+    "file": "js-target/lib/insecurity.ts",
+    "line": 16,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-AUTH-S1",
+    "label": "safe",
+    "cwe": "CWE-347",
+    "language": "js/ts",
+    "category": "Broken authentication",
+    "safe_pattern": "verified-jwt",
+    "tags": [],
+    "file": "js-target/lib/insecurity.ts",
+    "line": 23,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-AUTH-04",
+    "label": "vuln",
+    "cwe": "CWE-347",
+    "language": "js/ts",
+    "category": "Broken authentication",
+    "class": "config",
+    "tags": [],
+    "file": "js-target/routes/admin.ts",
+    "line": 16,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-CODE-02",
+    "label": "vuln",
+    "cwe": "CWE-94",
+    "language": "js/ts",
+    "category": "Code injection / SSTI",
+    "class": "taint",
+    "tags": [
+      "param-destructuring",
+      "string-concat"
+    ],
+    "file": "js-target/routes/b2bOrder.ts",
+    "line": 10,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-CODE-S1",
+    "label": "safe",
+    "cwe": "CWE-94",
+    "language": "js/ts",
+    "category": "Code injection / SSTI",
+    "safe_pattern": "json-parse",
+    "tags": [
+      "param-destructuring"
+    ],
+    "file": "js-target/routes/b2bOrder.ts",
+    "line": 17,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-AC-01",
+    "label": "vuln",
+    "cwe": "CWE-639",
+    "language": "js/ts",
+    "category": "Broken access control",
+    "class": "logic",
+    "tags": [
+      "async"
+    ],
+    "file": "js-target/routes/basket.ts",
+    "line": 7,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-AC-S1",
+    "label": "safe",
+    "cwe": "CWE-639",
+    "language": "js/ts",
+    "category": "Broken access control",
+    "safe_pattern": "owner-check",
+    "tags": [
+      "async"
+    ],
+    "file": "js-target/routes/basket.ts",
+    "line": 14,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-CMDI-01",
+    "label": "vuln",
+    "cwe": "CWE-78",
+    "language": "js/ts",
+    "category": "Command injection",
+    "class": "taint",
+    "tags": [
+      "string-concat",
+      "callback"
+    ],
+    "file": "js-target/routes/diagnostics.ts",
+    "line": 11,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-CMDI-02",
+    "label": "vuln",
+    "cwe": "CWE-78",
+    "language": "js/ts",
+    "category": "Command injection",
+    "class": "taint",
+    "tags": [
+      "async",
+      "destructuring",
+      "template-literal",
+      "aliased-sink"
+    ],
+    "file": "js-target/routes/diagnostics.ts",
+    "line": 21,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-CMDI-S1",
+    "label": "safe",
+    "cwe": "CWE-78",
+    "language": "js/ts",
+    "category": "Command injection",
+    "safe_pattern": "argv-list-validated",
+    "tags": [
+      "callback"
+    ],
+    "file": "js-target/routes/diagnostics.ts",
+    "line": 36,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-PATH-01",
+    "label": "vuln",
+    "cwe": "CWE-22",
+    "language": "js/ts",
+    "category": "Path traversal",
+    "class": "taint",
+    "tags": [
+      "param-destructuring",
+      "weak-validation"
+    ],
+    "file": "js-target/routes/fileServer.ts",
+    "line": 9,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-PATH-S1",
+    "label": "safe",
+    "cwe": "CWE-22",
+    "language": "js/ts",
+    "category": "Path traversal",
+    "safe_pattern": "basename-plus-root",
+    "tags": [
+      "param-destructuring"
+    ],
+    "file": "js-target/routes/fileServer.ts",
+    "line": 18,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-XXE-01",
+    "label": "vuln",
+    "cwe": "CWE-611",
+    "language": "js/ts",
+    "category": "XXE",
+    "class": "taint",
+    "tags": [
+      "multer-source"
+    ],
+    "file": "js-target/routes/fileUpload.ts",
+    "line": 13,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-PATH-02",
+    "label": "vuln",
+    "cwe": "CWE-22",
+    "language": "js/ts",
+    "category": "Path traversal",
+    "class": "taint",
+    "tags": [
+      "multer-source"
+    ],
+    "file": "js-target/routes/fileUpload.ts",
+    "line": 17,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-XXE-02",
+    "label": "vuln",
+    "cwe": "CWE-611",
+    "language": "js/ts",
+    "category": "XXE",
+    "class": "taint",
+    "tags": [],
+    "file": "js-target/routes/fileUpload.ts",
+    "line": 24,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-XXE-S1",
+    "label": "safe",
+    "cwe": "CWE-611",
+    "language": "js/ts",
+    "category": "XXE",
+    "safe_pattern": "hardened-parser",
+    "tags": [
+      "multer-source"
+    ],
+    "file": "js-target/routes/fileUpload.ts",
+    "line": 32,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-SQLI-01",
+    "label": "vuln",
+    "cwe": "CWE-89",
+    "language": "js/ts",
+    "category": "SQL injection",
+    "class": "taint",
+    "tags": [
+      "template-literal",
+      "promise-chain"
+    ],
+    "file": "js-target/routes/login.ts",
+    "line": 10,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-SSRF-01",
+    "label": "vuln",
+    "cwe": "CWE-918",
+    "language": "js/ts",
+    "category": "SSRF",
+    "class": "taint",
+    "tags": [
+      "async"
+    ],
+    "file": "js-target/routes/profile.ts",
+    "line": 14,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-SSRF-S1",
+    "label": "safe",
+    "cwe": "CWE-918",
+    "language": "js/ts",
+    "category": "SSRF",
+    "safe_pattern": "host-allowlist",
+    "tags": [
+      "async"
+    ],
+    "file": "js-target/routes/profile.ts",
+    "line": 31,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-SSRF-02",
+    "label": "vuln",
+    "cwe": "CWE-918",
+    "language": "js/ts",
+    "category": "SSRF",
+    "class": "taint",
+    "tags": [
+      "async",
+      "nested-destructuring",
+      "template-literal"
+    ],
+    "file": "js-target/routes/profile.ts",
+    "line": 39,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-CODE-01",
+    "label": "vuln",
+    "cwe": "CWE-95",
+    "language": "js/ts",
+    "category": "Code injection / SSTI",
+    "class": "taint",
+    "tags": [
+      "destructuring",
+      "regex-capture"
+    ],
+    "file": "js-target/routes/profile.ts",
+    "line": 50,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-NOSQL-01",
+    "label": "vuln",
+    "cwe": "CWE-943",
+    "language": "js/ts",
+    "category": "NoSQL injection",
+    "class": "taint",
+    "tags": [
+      "async",
+      "string-concat"
+    ],
+    "file": "js-target/routes/reviews.ts",
+    "line": 8,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-NOSQL-02",
+    "label": "vuln",
+    "cwe": "CWE-943",
+    "language": "js/ts",
+    "category": "NoSQL injection",
+    "class": "taint",
+    "tags": [
+      "async",
+      "object-literal-sink"
+    ],
+    "file": "js-target/routes/reviews.ts",
+    "line": 15,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-NOSQL-S1",
+    "label": "safe",
+    "cwe": "CWE-943",
+    "language": "js/ts",
+    "category": "NoSQL injection",
+    "safe_pattern": "type-coercion",
+    "tags": [
+      "async"
+    ],
+    "file": "js-target/routes/reviews.ts",
+    "line": 22,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-SQLI-02",
+    "label": "vuln",
+    "cwe": "CWE-89",
+    "language": "js/ts",
+    "category": "SQL injection",
+    "class": "taint",
+    "tags": [
+      "async",
+      "destructuring",
+      "string-concat",
+      "reassignment"
+    ],
+    "file": "js-target/routes/search.ts",
+    "line": 11,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-SQLI-04",
+    "label": "vuln",
+    "cwe": "CWE-89",
+    "language": "js/ts",
+    "category": "SQL injection",
+    "class": "taint",
+    "tags": [
+      "async",
+      "orm-builder"
+    ],
+    "file": "js-target/routes/search.ts",
+    "line": 21,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-SQLI-S2",
+    "label": "safe",
+    "cwe": "CWE-89",
+    "language": "js/ts",
+    "category": "SQL injection",
+    "safe_pattern": "orm-expression",
+    "tags": [
+      "async",
+      "orm-builder",
+      "template-literal"
+    ],
+    "file": "js-target/routes/search.ts",
+    "line": 29,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-SQLI-S3",
+    "label": "safe",
+    "cwe": "CWE-89",
+    "language": "js/ts",
+    "category": "SQL injection",
+    "safe_pattern": "bind-params",
+    "tags": [
+      "async",
+      "template-literal"
+    ],
+    "file": "js-target/routes/search.ts",
+    "line": 30,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-XSS-01",
+    "label": "vuln",
+    "cwe": "CWE-79",
+    "language": "js/ts",
+    "category": "XSS",
+    "class": "taint",
+    "tags": [
+      "string-concat"
+    ],
+    "file": "js-target/routes/userProfile.ts",
+    "line": 5,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-XSS-S1",
+    "label": "safe",
+    "cwe": "CWE-79",
+    "language": "js/ts",
+    "category": "XSS",
+    "safe_pattern": "autoescape-template",
+    "tags": [],
+    "file": "js-target/routes/userProfile.ts",
+    "line": 12,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-XSS-S2",
+    "label": "safe",
+    "cwe": "CWE-79",
+    "language": "js/ts",
+    "category": "XSS",
+    "safe_pattern": "json-response",
+    "tags": [],
+    "file": "js-target/routes/userProfile.ts",
+    "line": 18,
+    "alt_sites": []
+  },
+  {
+    "id": "JS-AC-02",
+    "label": "vuln",
+    "cwe": "CWE-862",
+    "language": "js/ts",
+    "category": "Broken access control",
+    "class": "logic",
+    "tags": [],
+    "file": "js-target/server.ts",
+    "line": 35,
+    "alt_sites": [
+      {
+        "file": "js-target/routes/admin.ts",
+        "line": 8
+      }
+    ]
+  },
+  {
+    "id": "PY-SQLI-04",
+    "label": "vuln",
+    "cwe": "CWE-89",
+    "language": "python",
+    "category": "SQL injection",
+    "class": "taint",
+    "tags": [
+      "async",
+      "fstring",
+      "typed-param-source"
+    ],
+    "file": "py-target/api/main.py",
+    "line": 28,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-SQLI-05",
+    "label": "vuln",
+    "cwe": "CWE-89",
+    "language": "python",
+    "category": "SQL injection",
+    "class": "taint",
+    "tags": [
+      "async",
+      "orm-builder",
+      "string-concat"
+    ],
+    "file": "py-target/api/main.py",
+    "line": 34,
+    "alt_sites": [
+      {
+        "file": "py-target/api/main.py",
+        "line": 35
+      }
+    ]
+  },
+  {
+    "id": "PY-SQLI-06",
+    "label": "vuln",
+    "cwe": "CWE-89",
+    "language": "python",
+    "category": "SQL injection",
+    "class": "taint",
+    "tags": [
+      "async",
+      "destructuring",
+      "pydantic-str",
+      "percent-format"
+    ],
+    "file": "py-target/api/main.py",
+    "line": 42,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-SSRF-03",
+    "label": "vuln",
+    "cwe": "CWE-918",
+    "language": "python",
+    "category": "SSRF",
+    "class": "taint",
+    "tags": [
+      "async",
+      "pydantic-str"
+    ],
+    "file": "py-target/api/main.py",
+    "line": 50,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-SQLI-S3",
+    "label": "safe",
+    "cwe": "CWE-89",
+    "language": "python",
+    "category": "SQL injection",
+    "safe_pattern": "int-typed-param",
+    "tags": [
+      "async",
+      "fstring"
+    ],
+    "file": "py-target/api/main.py",
+    "line": 56,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-SQLI-S4",
+    "label": "safe",
+    "cwe": "CWE-89",
+    "language": "python",
+    "category": "SQL injection",
+    "safe_pattern": "pydantic-validated",
+    "tags": [
+      "async",
+      "fstring"
+    ],
+    "file": "py-target/api/main.py",
+    "line": 63,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-SQLI-S5",
+    "label": "safe",
+    "cwe": "CWE-89",
+    "language": "python",
+    "category": "SQL injection",
+    "safe_pattern": "orm-expression",
+    "tags": [
+      "async",
+      "orm-builder"
+    ],
+    "file": "py-target/api/main.py",
+    "line": 69,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-SQLI-S6",
+    "label": "safe",
+    "cwe": "CWE-89",
+    "language": "python",
+    "category": "SQL injection",
+    "safe_pattern": "bind-params",
+    "tags": [
+      "async"
+    ],
+    "file": "py-target/api/main.py",
+    "line": 75,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-AUTH-01",
+    "label": "vuln",
+    "cwe": "CWE-798",
+    "language": "python",
+    "category": "Broken authentication",
+    "class": "config",
+    "tags": [],
+    "file": "py-target/app.py",
+    "line": 8,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-SQLI-03",
+    "label": "vuln",
+    "cwe": "CWE-89",
+    "language": "python",
+    "category": "SQL injection",
+    "class": "taint",
+    "tags": [
+      "cross-file",
+      "percent-format"
+    ],
+    "file": "py-target/db.py",
+    "line": 15,
+    "alt_sites": [
+      {
+        "file": "py-target/routes/auth.py",
+        "line": 43
+      }
+    ]
+  },
+  {
+    "id": "PY-SQLI-S1",
+    "label": "safe",
+    "cwe": "CWE-89",
+    "language": "python",
+    "category": "SQL injection",
+    "safe_pattern": "param-query",
+    "tags": [
+      "cross-file"
+    ],
+    "file": "py-target/db.py",
+    "line": 21,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-SQLI-S2",
+    "label": "safe",
+    "cwe": "CWE-89",
+    "language": "python",
+    "category": "SQL injection",
+    "safe_pattern": "allowlist",
+    "tags": [
+      "cross-file",
+      "fstring"
+    ],
+    "file": "py-target/db.py",
+    "line": 28,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-LLM-01",
+    "label": "vuln",
+    "cwe": "CWE-1427",
+    "language": "python",
+    "category": "LLM prompt / tool sink",
+    "class": "taint",
+    "tags": [
+      "llm",
+      "async",
+      "string-concat"
+    ],
+    "file": "py-target/llm/agent.py",
+    "line": 29,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-LLM-02",
+    "label": "vuln",
+    "cwe": "CWE-94",
+    "language": "python",
+    "category": "LLM prompt / tool sink",
+    "class": "taint",
+    "tags": [
+      "llm",
+      "llm-output",
+      "async"
+    ],
+    "file": "py-target/llm/agent.py",
+    "line": 37,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-LLM-03",
+    "label": "vuln",
+    "cwe": "CWE-78",
+    "language": "python",
+    "category": "LLM prompt / tool sink",
+    "class": "taint",
+    "tags": [
+      "llm",
+      "tool-arg-source"
+    ],
+    "file": "py-target/llm/agent.py",
+    "line": 44,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-LLM-04",
+    "label": "vuln",
+    "cwe": "CWE-89",
+    "language": "python",
+    "category": "LLM prompt / tool sink",
+    "class": "taint",
+    "tags": [
+      "llm",
+      "llm-output",
+      "async"
+    ],
+    "file": "py-target/llm/agent.py",
+    "line": 50,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-LLM-S1",
+    "label": "safe",
+    "cwe": "CWE-1427",
+    "language": "python",
+    "category": "LLM prompt / tool sink",
+    "safe_pattern": "user-role-message",
+    "tags": [
+      "llm",
+      "async"
+    ],
+    "file": "py-target/llm/agent.py",
+    "line": 57,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-LLM-S2",
+    "label": "safe",
+    "cwe": "CWE-89",
+    "language": "python",
+    "category": "LLM prompt / tool sink",
+    "safe_pattern": "schema-plus-param-query",
+    "tags": [
+      "llm",
+      "llm-output"
+    ],
+    "file": "py-target/llm/agent.py",
+    "line": 59,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-LLM-S3",
+    "label": "safe",
+    "cwe": "CWE-78",
+    "language": "python",
+    "category": "LLM prompt / tool sink",
+    "safe_pattern": "command-allowlist",
+    "tags": [
+      "llm",
+      "tool-arg-source"
+    ],
+    "file": "py-target/llm/agent.py",
+    "line": 69,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-AC-01",
+    "label": "vuln",
+    "cwe": "CWE-862",
+    "language": "python",
+    "category": "Broken access control",
+    "class": "logic",
+    "tags": [],
+    "file": "py-target/routes/admin.py",
+    "line": 21,
+    "alt_sites": [
+      {
+        "file": "py-target/routes/admin.py",
+        "line": 23
+      }
+    ]
+  },
+  {
+    "id": "PY-AC-02",
+    "label": "vuln",
+    "cwe": "CWE-639",
+    "language": "python",
+    "category": "Broken access control",
+    "class": "logic",
+    "tags": [],
+    "file": "py-target/routes/admin.py",
+    "line": 32,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-AC-S1",
+    "label": "safe",
+    "cwe": "CWE-639",
+    "language": "python",
+    "category": "Broken access control",
+    "safe_pattern": "owner-check",
+    "tags": [],
+    "file": "py-target/routes/admin.py",
+    "line": 41,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-AUTH-02",
+    "label": "vuln",
+    "cwe": "CWE-798",
+    "language": "python",
+    "category": "Broken authentication",
+    "class": "config",
+    "tags": [],
+    "file": "py-target/routes/auth.py",
+    "line": 10,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-AUTH-03",
+    "label": "vuln",
+    "cwe": "CWE-327",
+    "language": "python",
+    "category": "Broken authentication",
+    "class": "config",
+    "tags": [],
+    "file": "py-target/routes/auth.py",
+    "line": 17,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-SQLI-01",
+    "label": "vuln",
+    "cwe": "CWE-89",
+    "language": "python",
+    "category": "SQL injection",
+    "class": "taint",
+    "tags": [
+      "string-concat",
+      "intermediate-var"
+    ],
+    "file": "py-target/routes/auth.py",
+    "line": 20,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-AUTH-04",
+    "label": "vuln",
+    "cwe": "CWE-347",
+    "language": "python",
+    "category": "Broken authentication",
+    "class": "config",
+    "tags": [],
+    "file": "py-target/routes/auth.py",
+    "line": 29,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-AUTH-S1",
+    "label": "safe",
+    "cwe": "CWE-347",
+    "language": "python",
+    "category": "Broken authentication",
+    "safe_pattern": "verified-jwt",
+    "tags": [],
+    "file": "py-target/routes/auth.py",
+    "line": 36,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-SSRF-01",
+    "label": "vuln",
+    "cwe": "CWE-918",
+    "language": "python",
+    "category": "SSRF",
+    "class": "taint",
+    "tags": [],
+    "file": "py-target/routes/fetch.py",
+    "line": 14,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-SSRF-02",
+    "label": "vuln",
+    "cwe": "CWE-918",
+    "language": "python",
+    "category": "SSRF",
+    "class": "taint",
+    "tags": [
+      "destructuring",
+      "percent-format"
+    ],
+    "file": "py-target/routes/fetch.py",
+    "line": 22,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-SSRF-S1",
+    "label": "safe",
+    "cwe": "CWE-918",
+    "language": "python",
+    "category": "SSRF",
+    "safe_pattern": "host-allowlist",
+    "tags": [],
+    "file": "py-target/routes/fetch.py",
+    "line": 32,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-PATH-01",
+    "label": "vuln",
+    "cwe": "CWE-22",
+    "language": "python",
+    "category": "Path traversal",
+    "class": "taint",
+    "tags": [
+      "intermediate-var"
+    ],
+    "file": "py-target/routes/files.py",
+    "line": 17,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-PATH-02",
+    "label": "vuln",
+    "cwe": "CWE-22",
+    "language": "python",
+    "category": "Path traversal",
+    "class": "taint",
+    "tags": [
+      "string-concat"
+    ],
+    "file": "py-target/routes/files.py",
+    "line": 22,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-PATH-S1",
+    "label": "safe",
+    "cwe": "CWE-22",
+    "language": "python",
+    "category": "Path traversal",
+    "safe_pattern": "send-from-directory",
+    "tags": [],
+    "file": "py-target/routes/files.py",
+    "line": 29,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-DESER-01",
+    "label": "vuln",
+    "cwe": "CWE-502",
+    "language": "python",
+    "category": "Insecure deserialization",
+    "class": "taint",
+    "tags": [],
+    "file": "py-target/routes/files.py",
+    "line": 35,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-DESER-02",
+    "label": "vuln",
+    "cwe": "CWE-502",
+    "language": "python",
+    "category": "Insecure deserialization",
+    "class": "taint",
+    "tags": [],
+    "file": "py-target/routes/files.py",
+    "line": 41,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-DESER-S1",
+    "label": "safe",
+    "cwe": "CWE-502",
+    "language": "python",
+    "category": "Insecure deserialization",
+    "safe_pattern": "safe-load",
+    "tags": [],
+    "file": "py-target/routes/files.py",
+    "line": 47,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-XSS-01",
+    "label": "vuln",
+    "cwe": "CWE-79",
+    "language": "python",
+    "category": "XSS",
+    "class": "taint",
+    "tags": [
+      "string-concat"
+    ],
+    "file": "py-target/routes/posts.py",
+    "line": 12,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-XSS-02",
+    "label": "vuln",
+    "cwe": "CWE-79",
+    "language": "python",
+    "category": "XSS",
+    "class": "taint",
+    "tags": [
+      "fstring"
+    ],
+    "file": "py-target/routes/posts.py",
+    "line": 18,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-CODE-01",
+    "label": "vuln",
+    "cwe": "CWE-1336",
+    "language": "python",
+    "category": "Code injection / SSTI",
+    "class": "taint",
+    "tags": [],
+    "file": "py-target/routes/posts.py",
+    "line": 24,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-SQLI-02",
+    "label": "vuln",
+    "cwe": "CWE-89",
+    "language": "python",
+    "category": "SQL injection",
+    "class": "taint",
+    "tags": [
+      "str-format"
+    ],
+    "file": "py-target/routes/posts.py",
+    "line": 31,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-XSS-S1",
+    "label": "safe",
+    "cwe": "CWE-79",
+    "language": "python",
+    "category": "XSS",
+    "safe_pattern": "autoescape-template",
+    "tags": [],
+    "file": "py-target/routes/posts.py",
+    "line": 38,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-XSS-S2",
+    "label": "safe",
+    "cwe": "CWE-79",
+    "language": "python",
+    "category": "XSS",
+    "safe_pattern": "explicit-escape",
+    "tags": [
+      "fstring"
+    ],
+    "file": "py-target/routes/posts.py",
+    "line": 44,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-XSS-S3",
+    "label": "safe",
+    "cwe": "CWE-79",
+    "language": "python",
+    "category": "XSS",
+    "safe_pattern": "json-response",
+    "tags": [],
+    "file": "py-target/routes/posts.py",
+    "line": 50,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-CMDI-01",
+    "label": "vuln",
+    "cwe": "CWE-78",
+    "language": "python",
+    "category": "Command injection",
+    "class": "taint",
+    "tags": [
+      "string-concat"
+    ],
+    "file": "py-target/routes/tools.py",
+    "line": 15,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-CMDI-02",
+    "label": "vuln",
+    "cwe": "CWE-78",
+    "language": "python",
+    "category": "Command injection",
+    "class": "taint",
+    "tags": [
+      "fstring"
+    ],
+    "file": "py-target/routes/tools.py",
+    "line": 22,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-CODE-02",
+    "label": "vuln",
+    "cwe": "CWE-95",
+    "language": "python",
+    "category": "Code injection / SSTI",
+    "class": "taint",
+    "tags": [],
+    "file": "py-target/routes/tools.py",
+    "line": 29,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-CMDI-S1",
+    "label": "safe",
+    "cwe": "CWE-78",
+    "language": "python",
+    "category": "Command injection",
+    "safe_pattern": "argv-list-validated",
+    "tags": [],
+    "file": "py-target/routes/tools.py",
+    "line": 39,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-CMDI-S2",
+    "label": "safe",
+    "cwe": "CWE-78",
+    "language": "python",
+    "category": "Command injection",
+    "safe_pattern": "shlex-quote",
+    "tags": [
+      "string-concat"
+    ],
+    "file": "py-target/routes/tools.py",
+    "line": 47,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-CODE-S1",
+    "label": "safe",
+    "cwe": "CWE-95",
+    "language": "python",
+    "category": "Code injection / SSTI",
+    "safe_pattern": "literal-eval",
+    "tags": [],
+    "file": "py-target/routes/tools.py",
+    "line": 54,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-XXE-01",
+    "label": "vuln",
+    "cwe": "CWE-611",
+    "language": "python",
+    "category": "XXE",
+    "class": "taint",
+    "tags": [],
+    "file": "py-target/routes/xml_import.py",
+    "line": 15,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-XXE-02",
+    "label": "vuln",
+    "cwe": "CWE-611",
+    "language": "python",
+    "category": "XXE",
+    "class": "taint",
+    "tags": [],
+    "file": "py-target/routes/xml_import.py",
+    "line": 24,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-XXE-S1",
+    "label": "safe",
+    "cwe": "CWE-611",
+    "language": "python",
+    "category": "XXE",
+    "safe_pattern": "defusedxml",
+    "tags": [],
+    "file": "py-target/routes/xml_import.py",
+    "line": 30,
+    "alt_sites": []
+  },
+  {
+    "id": "PY-XXE-S2",
+    "label": "safe",
+    "cwe": "CWE-611",
+    "language": "python",
+    "category": "XXE",
+    "safe_pattern": "hardened-parser",
+    "tags": [],
+    "file": "py-target/routes/xml_import.py",
+    "line": 37,
+    "alt_sites": []
+  }
+]

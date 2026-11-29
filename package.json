@@ -1,0 +1,8 @@
+{
+  "name": "cxsast-lite-js-frontend",
+  "private": true,
+  "description": "Pins the TypeScript compiler used by engine/js_frontend.js",
+  "dependencies": {
+    "typescript": ">=5.0.0 <7.0.0"
+  }
+}

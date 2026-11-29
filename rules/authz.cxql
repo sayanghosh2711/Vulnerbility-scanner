@@ -1,0 +1,42 @@
+# Authorization rules. These are structural (kind logic) rather than taint rules;
+# the checks live in engine/logic.py and are named by the @ matcher.
+
+rule PY-AUTHZ-MISSING
+  lang python
+  kind logic
+  cwe CWE-862
+  severity high
+  title Missing authorization on destructive endpoint
+  match @missing-authz
+  message A DELETE endpoint has no authentication or authorization decorator or dependency.
+  fix Protect the route with your auth decorator (e.g. @login_required plus a role check) or a FastAPI Depends(get_current_user) dependency.
+
+rule PY-IDOR
+  lang python
+  kind logic
+  cwe CWE-639
+  severity high
+  title Object lookup without ownership check (IDOR)
+  match @idor
+  message An authenticated endpoint loads a record by an id from the URL without restricting it to the current user.
+  fix Add the owner to the query (WHERE id = ? AND owner_id = ?, with g.user["id"]) or check record.owner_id == current user before returning it.
+
+rule JS-AUTHZ-MISSING
+  lang js
+  kind logic
+  cwe CWE-862
+  severity high
+  title Missing authorization on destructive endpoint
+  match @missing-authz
+  message A DELETE route is registered without any authentication or authorization middleware.
+  fix Add your auth middleware before the handler (app.delete(path, security.isAuthorized(), requireRole('admin'), handler)).
+
+rule JS-IDOR
+  lang js
+  kind logic
+  cwe CWE-639
+  severity high
+  title Object lookup without ownership check (IDOR)
+  match @idor
+  message An authenticated route loads a record by an id from req.params without restricting it to the current user.
+  fix Include the owner in the where clause ({ where: { id: req.params.id, UserId: req.user.id } }) or compare the record owner to the authenticated user.

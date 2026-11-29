@@ -1,0 +1,245 @@
+# ---------------------------------------------------------------- sources
+source js-express-request
+  lang js
+  label user-input
+  attr express.Request.query express.Request.params express.Request.body
+  attr express.Request.headers express.Request.cookies express.Request.file express.Request.files
+  attr express.Request.get express.Request.header
+  param-name req express.Request
+  param-name request express.Request
+  param-name res express.Response
+  param-name response express.Response
+  param-name reply express.Response
+
+source js-fastify-request
+  lang js
+  label user-input
+  attr fastify.FastifyRequest.query fastify.FastifyRequest.params fastify.FastifyRequest.body
+  attr fastify.FastifyRequest.headers fastify.FastifyRequest.cookies
+
+source js-angular-route
+  lang js
+  label user-input
+  attr @angular/router.ActivatedRoute.queryParams @angular/router.ActivatedRoute.params
+  attr @angular/router.ActivatedRoute.paramMap @angular/router.ActivatedRoute.queryParamMap
+  attr @angular/router.ActivatedRoute.snapshot.queryParams @angular/router.ActivatedRoute.snapshot.params
+  attr @angular/router.ActivatedRoute.fragment
+
+source js-browser
+  lang js
+  label user-input
+  attr location.hash location.search location.href document.location.hash document.location.search
+  attr window.location.hash window.location.search document.URL document.referrer
+
+# ---------------------------------------------------------------- sanitizers
+sanitizer js-numeric
+  lang js
+  call Number parseInt parseFloat Math.* Boolean
+  clears all
+
+sanitizer js-encode
+  lang js
+  call encodeURIComponent encodeURI escape-html validator.escape he.encode
+  clears xss
+
+sanitizer js-basename
+  lang js
+  call path.basename
+  clears path
+
+sanitizer js-dompurify
+  lang js
+  call dompurify.sanitize DOMPurify.sanitize sanitize-html
+  clears xss
+
+# ---------------------------------------------------------------- types
+types js-types
+  lang js
+  returns express express.Application
+  returns express.Router express.Router
+  returns mongodb.MongoClient.db mongodb.Db
+  returns mongodb.Db.collection mongodb.Collection
+  returns sequelize.Sequelize.define sequelize.Model
+  returns libxmljs2.parseXml libxmljs2.Document
+  returns libxmljs2.parseXmlString libxmljs2.Document
+  returns express.Response.status express.Response
+  returns express.Response.set express.Response
+  alias util.promisify
+  alias node:util.promisify
+
+# ---------------------------------------------------------------- injection rules
+rule JS-SQLI
+  lang js
+  kind taint
+  cwe CWE-89
+  severity high
+  title SQL injection
+  sink sequelize.Sequelize.query arg=0
+  sink sequelize.Sequelize.literal arg=0
+  sink sequelize.literal arg=0
+  sink *.query arg=0 when=sql-like-string
+  sink knex.raw arg=0
+  sink *.$queryRawUnsafe arg=0
+  sink *.$executeRawUnsafe arg=0
+  message Untrusted data is concatenated into a SQL statement.
+  fix Use bound parameters (sequelize.query(sql, { replacements }) or { bind }), or ORM where-objects with Op operators; map ORDER BY columns through an allowlist instead of sequelize.literal().
+
+rule JS-NOSQLI
+  lang js
+  kind taint
+  cwe CWE-943
+  severity high
+  title NoSQL injection
+  sink mongodb.Collection.find arg=0
+  sink mongodb.Collection.findOne arg=0
+  sink mongodb.Collection.updateOne arg=0
+  sink mongodb.Collection.updateMany arg=0
+  sink mongodb.Collection.deleteOne arg=0
+  sink mongodb.Collection.deleteMany arg=0
+  sink mongodb.Collection.countDocuments arg=0
+  sink mongodb.Collection.aggregate arg=0
+  message Untrusted data is used in a MongoDB query filter, allowing operator injection ($where, $ne, ...).
+  fix Coerce each value to its expected type (Number(), String()) before building the filter, never put request data in $where, and reject objects where scalars are expected (e.g. with express-mongo-sanitize).
+
+rule JS-CMDI
+  lang js
+  kind taint
+  cwe CWE-78
+  severity critical
+  title OS command injection
+  sink child_process.exec arg=0
+  sink child_process.execSync arg=0
+  sink child_process.spawn arg=0 when=js-shell-option
+  sink child_process.execFile arg=0 when=js-shell-option
+  message Untrusted data reaches a shell command.
+  fix Use execFile/spawn with an argument array and no shell option, and validate the value (e.g. net.isIP for hosts).
+
+rule JS-CODE
+  lang js
+  kind taint
+  cwe CWE-94
+  severity critical
+  title Code injection
+  sink eval arg=0
+  sink Function arg=*
+  sink vm.runInContext arg=0
+  sink vm.runInNewContext arg=0
+  sink vm.runInThisContext arg=0
+  sink vm.Script arg=0
+  sink setTimeout arg=0 when=string-arg
+  message Untrusted data is executed as JavaScript.
+  fix Do not evaluate untrusted input; parse it with JSON.parse or a dedicated parser. Note node:vm is not a security sandbox.
+
+rule JS-XSS
+  lang js
+  kind taint
+  cwe CWE-79
+  severity high
+  title Cross-site scripting
+  sink express.Response.send arg=0 when=html-string
+  sink express.Response.write arg=0 when=html-string
+  sink @angular/platform-browser.DomSanitizer.bypassSecurityTrustHtml arg=0
+  sink @angular/platform-browser.DomSanitizer.bypassSecurityTrustScript arg=0
+  sink @angular/platform-browser.DomSanitizer.bypassSecurityTrustUrl arg=0
+  sink @assign-attr innerHTML outerHTML
+  sink document.write arg=0
+  sink fastify.FastifyReply.send arg=0 when=html-string
+  sink @unescaped-template express.Response.render
+  message Untrusted data is written into HTML without escaping.
+  fix Render through a template engine with autoescaping or res.json; in the browser set textContent instead of innerHTML, and do not call bypassSecurityTrust* on user input.
+
+rule JS-SSRF
+  lang js
+  kind taint
+  cwe CWE-918
+  severity high
+  title Server-side request forgery
+  sink fetch arg=0
+  sink axios arg=0
+  sink axios.* arg=0
+  sink node-fetch arg=0
+  sink got arg=0
+  sink http.get arg=0
+  sink http.request arg=0
+  sink https.get arg=0
+  sink https.request arg=0
+  message An outbound request is made to a URL controlled by untrusted data.
+  fix Parse with new URL(), require https:, check hostname against an allowlist, and disable redirects (redirect: 'error' / maxRedirects: 0).
+
+rule JS-PATH
+  lang js
+  kind taint
+  cwe CWE-22
+  severity high
+  title Path traversal
+  sink express.Response.sendFile arg=0
+  sink express.Response.download arg=0
+  sink fs.readFile arg=0
+  sink fs.readFileSync arg=0
+  sink fs.writeFile arg=0
+  sink fs.writeFileSync arg=0
+  sink fs.createReadStream arg=0
+  sink fs.createWriteStream arg=0
+  sink fs.unlink arg=0
+  sink fs.unlinkSync arg=0
+  sink fs/promises.* arg=0
+  message A file path is built from untrusted data.
+  fix Strip directories with path.basename() and pass { root } to res.sendFile, or resolve the path and check it starts with the base directory.
+
+rule JS-XXE
+  lang js
+  kind taint
+  cwe CWE-611
+  severity high
+  title XML external entity injection
+  sink libxmljs2.parseXml arg=0 when=libxml-noent
+  sink libxmljs2.parseXmlString arg=0 when=libxml-noent
+  sink libxmljs.parseXml arg=0 when=libxml-noent
+  sink libxmljs.parseXmlString arg=0 when=libxml-noent
+  message Untrusted XML is parsed with entity substitution (noent) enabled.
+  fix Parse with { noent: false, nonet: true } (the libxmljs defaults), or use a parser without DTD support.
+
+rule JS-REDIRECT
+  lang js
+  kind taint
+  cwe CWE-601
+  severity medium
+  title Open redirect
+  labels user-input
+  sink express.Response.redirect arg=*
+  sink fastify.FastifyReply.redirect arg=*
+  sink @assign-attr location
+  message A redirect target is taken from untrusted input.
+  fix Redirect only to relative paths starting with a single "/" or to an allowlist of hosts, and fall back to a fixed page.
+
+# ---------------------------------------------------------------- configuration rules
+rule JS-SECRET
+  lang js
+  kind pattern
+  cwe CWE-798
+  severity high
+  title Hard-coded secret
+  match @hardcoded-secret
+  message A secret or private key is hard-coded in source.
+  fix Load it from the environment or a secret manager (process.env.JWT_PRIVATE_KEY) and rotate the exposed value.
+
+rule JS-WEAK-HASH
+  lang js
+  kind pattern
+  cwe CWE-328
+  severity medium
+  title Weak hash algorithm
+  match crypto.createHash arg=0 when=weak-hash-name
+  message MD5/SHA-1 is used, which is unsuitable for passwords or integrity.
+  fix Hash passwords with bcrypt/argon2 (e.g. the bcrypt package); use sha256+ for integrity.
+
+rule JS-JWT
+  lang js
+  kind pattern
+  cwe CWE-347
+  severity high
+  title JWT signature not verified
+  match jsonwebtoken.decode
+  match jsonwebtoken.verify when=jwt-alg-none
+  message A JWT is trusted without verifying its signature, or the "none" algorithm is accepted.
+  fix Use jwt.verify(token, key, { algorithms: ['RS256'] }) with a single expected algorithm before trusting any claim.

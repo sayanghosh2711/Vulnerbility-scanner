@@ -1,0 +1,259 @@
+# ---------------------------------------------------------------- sources
+source py-flask-request
+  lang python
+  label user-input
+  attr flask.request.args flask.request.form flask.request.values flask.request.json
+  attr flask.request.get_json flask.request.data flask.request.cookies flask.request.headers
+  attr flask.request.files flask.request.get_data flask.request.stream
+
+source py-django-request
+  lang python
+  label user-input
+  attr django.http.HttpRequest.GET django.http.HttpRequest.POST django.http.HttpRequest.body
+  attr django.http.HttpRequest.COOKIES django.http.HttpRequest.headers django.http.HttpRequest.META
+  attr django.http.HttpRequest.FILES django.http.HttpRequest.data rest_framework.request.Request.data
+  attr rest_framework.request.Request.query_params
+  param-name request django.http.HttpRequest
+
+source py-route-params
+  lang python
+  label user-input
+  route-params fastapi.FastAPI.* fastapi.APIRouter.* flask.Blueprint.route flask.Flask.route
+
+source py-llm-output
+  lang python
+  label llm-output
+  call-result langchain_ollama.ChatOllama.invoke langchain_ollama.ChatOllama.ainvoke
+  call-result langchain_openai.ChatOpenAI.invoke langchain_openai.ChatOpenAI.ainvoke
+  call-result langchain_anthropic.ChatAnthropic.invoke langchain_anthropic.ChatAnthropic.ainvoke
+  call-result ollama.chat ollama.generate
+
+source py-tool-args
+  lang python
+  label tool-arg
+  decorated-params langchain_core.tools.tool langchain.tools.tool langchain.agents.tool
+
+# ---------------------------------------------------------------- sanitizers
+sanitizer py-numeric
+  lang python
+  call int float bool uuid.UUID decimal.Decimal
+  clears all
+
+sanitizer py-html-escape
+  lang python
+  call markupsafe.escape html.escape flask.escape bleach.clean
+  clears xss
+
+sanitizer py-shell-quote
+  lang python
+  call shlex.quote pipes.quote
+  clears cmdi
+
+sanitizer py-basename
+  lang python
+  call os.path.basename werkzeug.utils.secure_filename
+  clears path
+
+sanitizer py-length
+  lang python
+  call len
+  clears all
+
+# ---------------------------------------------------------------- types
+types py-types
+  lang python
+  returns sqlite3.connect sqlite3.Connection
+  returns sqlite3.Connection.cursor sqlite3.Cursor
+  returns xml.sax.make_parser xml.sax.XMLReader
+  returns sqlalchemy.ext.asyncio.create_async_engine sqlalchemy.ext.asyncio.AsyncEngine
+  alias functools.partial
+
+# ---------------------------------------------------------------- injection rules
+rule PY-SQLI
+  lang python
+  kind taint
+  cwe CWE-89
+  severity high
+  title SQL injection
+  sink *.execute arg=0
+  sink *.executemany arg=0
+  sink *.executescript arg=0
+  sink sqlalchemy.text arg=0
+  sink *.raw arg=0
+  sink *.extra kw=where
+  sink django.db.models.expressions.RawSQL arg=0
+  sink django.db.models.RawSQL arg=0
+  message Untrusted data is built into a SQL statement.
+  fix Pass values as bound parameters (cursor.execute("... WHERE id = ?", (value,)) or text("... :id") with a params dict); never format them into the SQL string. Map identifiers like ORDER BY columns through a fixed allowlist.
+
+rule PY-CMDI
+  lang python
+  kind taint
+  cwe CWE-78
+  severity critical
+  title OS command injection
+  sink os.system arg=0
+  sink os.popen arg=0
+  sink subprocess.* arg=0 when=shell-true
+  sink asyncio.create_subprocess_shell arg=0
+  message Untrusted data reaches a shell command.
+  fix Call subprocess.run with an argument list and shell=False, and validate the value (e.g. ipaddress.ip_address for hosts). If a shell is unavoidable, wrap each value in shlex.quote().
+
+rule PY-CODE
+  lang python
+  kind taint
+  cwe CWE-95
+  severity critical
+  title Code injection (eval/exec)
+  sink eval arg=0
+  sink exec arg=0
+  sink compile arg=0
+  message Untrusted data is executed as Python code.
+  fix Do not evaluate untrusted input. Use ast.literal_eval for literals, a parser for expressions, or a fixed dispatch table. Never exec() model output.
+
+rule PY-SSTI
+  lang python
+  kind taint
+  cwe CWE-1336
+  severity critical
+  title Server-side template injection
+  sink flask.render_template_string arg=0
+  sink jinja2.Template arg=0
+  sink jinja2.Environment.from_string arg=0
+  message Untrusted data is compiled as a Jinja2 template.
+  fix Render a fixed template file with render_template() and pass user data as context variables.
+
+rule PY-XSS
+  lang python
+  kind taint
+  cwe CWE-79
+  severity high
+  title Cross-site scripting
+  sink markupsafe.Markup arg=0
+  sink flask.Markup arg=0
+  sink @return-html
+  sink flask.make_response arg=0 when=html-string
+  sink django.http.HttpResponse arg=0 when=html-string
+  sink django.utils.safestring.mark_safe arg=0
+  sink django.utils.html.mark_safe arg=0
+  sink @unescaped-template flask.render_template django.shortcuts.render django.template.loader.render_to_string
+  message Untrusted data is written into an HTML response without escaping.
+  fix Render through a Jinja2 template (autoescaped) or wrap the value in markupsafe.escape(); never wrap user data in Markup().
+
+rule PY-SSRF
+  lang python
+  kind taint
+  cwe CWE-918
+  severity high
+  title Server-side request forgery
+  sink requests.* arg=0
+  sink httpx.get arg=0
+  sink httpx.post arg=0
+  sink httpx.request arg=1
+  sink httpx.AsyncClient.* arg=0
+  sink httpx.Client.* arg=0
+  sink urllib.request.urlopen arg=0
+  sink aiohttp.ClientSession.* arg=0
+  message An outbound request is made to a URL controlled by untrusted data.
+  fix Parse the URL, require https, check the hostname against an allowlist, and disable redirects (allow_redirects=False / follow_redirects=False).
+
+rule PY-PATH
+  lang python
+  kind taint
+  cwe CWE-22
+  severity high
+  title Path traversal
+  sink open arg=0
+  sink flask.send_file arg=0
+  sink os.remove arg=0
+  sink os.unlink arg=0
+  sink shutil.rmtree arg=0
+  sink pathlib.Path arg=0
+  message A file path is built from untrusted data.
+  fix Use flask.send_from_directory or resolve the path and check it stays inside the base directory (Path(base, name).resolve().is_relative_to(base)); use werkzeug secure_filename for names.
+
+rule PY-DESER
+  lang python
+  kind taint
+  cwe CWE-502
+  severity critical
+  title Insecure deserialization
+  sink pickle.loads arg=0
+  sink pickle.load arg=0
+  sink marshal.loads arg=0
+  sink yaml.load arg=0 when=yaml-unsafe
+  sink yaml.unsafe_load arg=0
+  message Untrusted data is deserialized with a loader that can construct arbitrary objects.
+  fix Use json, or yaml.safe_load; never unpickle data from clients (sign it with itsdangerous if it must round-trip).
+
+rule PY-XXE
+  lang python
+  kind taint
+  cwe CWE-611
+  severity high
+  title XML external entity injection
+  sink lxml.etree.fromstring arg=0 when=lxml-unsafe-parser
+  sink lxml.etree.parse arg=0 when=lxml-unsafe-parser
+  sink lxml.etree.XML arg=0 when=lxml-unsafe-parser
+  sink xml.sax.XMLReader.parse arg=0 when=sax-external-entities
+  message Untrusted XML is parsed with external entity resolution enabled.
+  fix Parse with defusedxml, or construct lxml.etree.XMLParser(resolve_entities=False, no_network=True); do not enable feature_external_ges in SAX.
+
+rule PY-LLM-PROMPT
+  lang python
+  kind taint
+  cwe CWE-1427
+  severity medium
+  title Prompt injection into system instructions
+  labels user-input
+  sink langchain_core.messages.SystemMessage arg=0
+  sink langchain_core.messages.SystemMessage kw=content
+  message Untrusted text is placed in the system (instruction) role of an LLM prompt.
+  fix Keep the system prompt constant; pass user text only in a HumanMessage, and treat model output as untrusted.
+
+rule PY-REDIRECT
+  lang python
+  kind taint
+  cwe CWE-601
+  severity medium
+  title Open redirect
+  labels user-input
+  sink flask.redirect arg=0
+  sink django.shortcuts.redirect arg=0
+  sink django.http.HttpResponseRedirect arg=0
+  sink fastapi.responses.RedirectResponse arg=0
+  sink starlette.responses.RedirectResponse arg=0
+  message A redirect target is taken from untrusted input.
+  fix Redirect only to relative paths or an allowlist of hosts (django.utils.http.url_has_allowed_host_and_scheme), and fall back to a fixed page.
+
+# ---------------------------------------------------------------- configuration rules
+rule PY-SECRET
+  lang python
+  kind pattern
+  cwe CWE-798
+  severity high
+  title Hard-coded secret
+  match @hardcoded-secret
+  message A secret or signing key is hard-coded in source.
+  fix Load it from the environment or a secret manager (os.environ["SECRET_KEY"]) and rotate the exposed value.
+
+rule PY-WEAK-HASH
+  lang python
+  kind pattern
+  cwe CWE-327
+  severity medium
+  title Weak hash algorithm
+  match hashlib.md5 when=not-usedforsecurity-false
+  match hashlib.sha1 when=not-usedforsecurity-false
+  message MD5/SHA-1 is used, which is unsuitable for passwords or integrity.
+  fix Hash passwords with argon2/bcrypt/scrypt (e.g. argon2-cffi); use SHA-256+ for integrity.
+
+rule PY-JWT
+  lang python
+  kind pattern
+  cwe CWE-347
+  severity high
+  title JWT signature not verified
+  match jwt.decode when=pyjwt-unverified
+  message A JWT is decoded without verifying its signature or with the "none" algorithm allowed.
+  fix Call jwt.decode(token, key, algorithms=["HS256"]) with an explicit algorithm list; never set verify_signature False.

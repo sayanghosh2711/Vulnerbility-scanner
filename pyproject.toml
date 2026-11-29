@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cxsast-lite"
+version = "0.1.0"
+description = "Taint-based SAST for Python and JS/TS with optional local Gemma 4 triage"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+cxsast = "cxsast.cli:main"
+
+[tool.setuptools]
+packages = ["cxsast", "engine", "llm_bridge"]
+
+[tool.setuptools.package-data]
+engine = ["js_frontend.js"]
