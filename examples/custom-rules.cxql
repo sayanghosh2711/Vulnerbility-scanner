@@ -1,0 +1,67 @@
+# Example custom rules for cxsast-lite.  Use them with:
+#
+#     cxsast rules check examples\custom-rules.cxql          # find typos first
+#     cxsast scan src\ --rules examples\custom-rules.cxql --html report.html
+#
+# --rules ADDS to the built-in rules. A rule/source/sanitizer with the same id as a built-in REPLACES it.
+# Qualified names are matched with * wildcards. `*.name` matches that function or method in any module,
+# e.g. `*.run_sql` matches db.run_sql, app.helpers.run_sql and an unresolved obj.run_sql.
+
+# ---------------------------------------------------------------- FALSE NEGATIVES (add detection)
+
+# Your in-house database wrapper is a SQL sink, even though it is a project function.
+rule ACME-SQL-WRAPPER
+  lang python
+  kind taint
+  cwe CWE-89
+  severity high
+  title SQL injection through run_sql
+  sink *.run_sql arg=0
+  message Untrusted data reaches the in-house run_sql() helper as part of the SQL text.
+  fix Pass values as bound parameters: run_sql("... WHERE id = %s", (value,)).
+
+# Messages read from your queue are attacker-controlled.
+source acme-queue-input
+  lang python
+  label user-input
+  call-result acme_queue.receive
+
+# A dangerous function that exists only in your code base.
+rule ACME-EXEC-PLUGIN
+  lang js
+  kind taint
+  cwe CWE-94
+  severity critical
+  title Plugin code loaded from untrusted input
+  sink *.loadPlugin arg=0
+  message Untrusted data selects the plugin code that gets executed.
+  fix Load plugins only from a fixed allowlist of names.
+
+# ---------------------------------------------------------------- FALSE POSITIVES (remove noise)
+
+# Your validator really does neutralise these classes. `clears` takes: sqli xss cmdi path ssrf code xxe deser
+# nosqli redirect prompt (or `all`, or a CWE id such as CWE-117).
+sanitizer acme-clean-input
+  lang python
+  call *.acme_clean_input
+  clears sqli xss
+
+# Tune a built-in: same id as the built-in rule, so this version replaces it.
+# (Run `cxsast rules list` to see ids.)  Here: weak hashes are only "low" for us.
+rule PY-WEAK-HASH
+  lang python
+  kind pattern
+  cwe CWE-327
+  severity low
+  title Weak hash algorithm
+  match hashlib.md5 when=not-usedforsecurity-false
+  match hashlib.sha1 when=not-usedforsecurity-false
+  message MD5/SHA-1 is used.
+  fix Use SHA-256 or stronger, or argon2/bcrypt for passwords.
+
+# Accept a known finding. Findings stay in the report, marked suppressed, with this reason.
+# `path` is relative to the scanned folder and optional; `rule` accepts * wildcards. A reason is required.
+suppress legacy-cache-hash
+  rule PY-WEAK-HASH
+  path legacy/*
+  reason MD5 only builds cache keys here, not used for security (SEC-123)

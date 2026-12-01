@@ -16,19 +16,43 @@ from dataclasses import dataclass, field
 from . import logic, predicates
 from .templates import Templates
 from .ir import Module, dotted, str_value
-from .rules import RuleSet
+from .rules import FAMILY_OF_CWE, RuleSet
 
+NON_MEMORY_FAMILIES = frozenset(set(FAMILY_OF_CWE.values()) - {"memory"})
 MAX_ORIGINS = 6
 MAX_STEPS = 12
 REAL_LABELS = ("user-input", "llm-output", "tool-arg")
-SCALAR_ANN = re.compile(r"^(?:Optional\[)?(int|float|bool|Literal\[|UUID|uuid\.UUID|datetime|date|Decimal|"
-                        r"PositiveInt|NonNegativeInt|conint|condecimal|confloat|StrictInt|StrictBool|number|boolean)")
+SCALAR_NAMES = {
+    # Python / TypeScript
+    "int", "float", "bool", "UUID", "uuid.UUID", "datetime", "date", "datetime.date", "datetime.datetime", "Decimal",
+    "PositiveInt", "NonNegativeInt", "StrictInt", "StrictBool", "StrictFloat", "number", "boolean", "bigint",
+    # Java
+    "long", "short", "byte", "double", "char", "Integer", "Long", "Short", "Byte", "Double", "Float", "Boolean",
+    "Character", "BigDecimal", "BigInteger", "LocalDate", "LocalDateTime", "Instant", "java.util.UUID",
+    # C / C++
+    "unsigned", "signed", "size_t", "ssize_t", "ptrdiff_t", "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t",
+    "uint16_t", "uint32_t", "uint64_t", "intptr_t", "uintptr_t", "off_t", "time_t", "pid_t", "uid_t", "gid_t",
+}
+SCALAR_PREFIX = re.compile(r"^(?:Optional\[)?(Literal\[|conint|condecimal|confloat)")
+
+
+def is_scalar_ann(ann: str) -> bool:
+    """True for annotations whose values cannot carry injection payloads (numbers, booleans, enums of literals)."""
+    a = re.sub(r"\b(const|final|volatile|signed|unsigned|static|long|short)\b(?=\s+\w)", "", (ann or "")).strip()
+    if not a:
+        return False
+    if SCALAR_PREFIX.match(a):
+        return True
+    parts = [p.strip() for p in re.split(r"\|", a.replace("Optional[", "").rstrip("]"))]
+    parts = [p for p in parts if p not in ("None", "null", "undefined")]
+    return bool(parts) and all(p in SCALAR_NAMES for p in parts)
 HTML_RE = re.compile(r"<\s*/?\s*[a-zA-Z!]")
 SQL_RE = re.compile(r"\b(select|insert|update|delete|replace)\b[\s\S]*\b(from|into|set|where|values)\b", re.I)
 SECRET_NAME = re.compile(r"(secret|passw(or)?d|passwd|private_?key|api_?key|access_?key|signing_?key|auth_?token|"
                          r"^token$|_token$|_key$|^key$)", re.I)
 PEM_RE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
-UNTYPED_ANN = {"any", "unknown", "object", "Object", "{}", "Any", "typing.Any"}
+UNTYPED_ANN = {"any", "unknown", "object", "Object", "{}", "Any", "typing.Any", "var", "auto", "decltype"}
+STATIC_LANGS = ("java", "cpp")           # declared types are enforced, so typed locals are trustworthy
 HOST_ATTRS = {"hostname", "host", "netloc", "origin"}
 EXIT_CALLS = {"abort", "exit", "_exit", "fail", "reject", "redirect"}
 CONST_CTORS = {"Set", "set", "frozenset", "Object.freeze", "Map", "tuple", "list"}
@@ -157,6 +181,20 @@ class Project:
                     elif f["name"] not in ("<anon>", "<lambda>"):
                         tf[f["name"]] = i
             self.top_funcs[m.module], self.methods[m.module] = tf, me
+        # C/C++ has no import graph: resolve free functions, classes and out-of-line methods by name project-wide
+        self.global_funcs, self.global_classes, self.global_methods = {}, {}, {}
+        for m in modules:
+            if m.lang != "cpp":
+                continue
+            for name, i in self.top_funcs[m.module].items():
+                if m.functions[i]["body"] or name not in self.global_funcs:
+                    self.global_funcs[name] = (m.module, i)
+            for cls in m.classes:
+                self.global_classes.setdefault(cls, m.module)
+            for cls, methods in self.methods[m.module].items():
+                for name, i in methods.items():
+                    if m.functions[i]["body"] or (cls, name) not in self.global_methods:
+                        self.global_methods[(cls, name)] = (m.module, i)
 
     # ------------------------------------------------------------ driver
     def run(self) -> list:
@@ -230,7 +268,7 @@ class Project:
         m = self.mods[mid]
         if name in m.classes:
             return self.class_value(mid, name)
-        sub = f"{mid}.{name}" if m.lang == "python" else f"{mid}/{name}"
+        sub = f"{mid}.{name}" if m.lang in ("python", "java") else f"{mid}/{name}"
         if sub in self.mods:
             return Value(ns=("module", sub))
         return Value()
@@ -241,7 +279,27 @@ class Project:
     def class_info(self, qual: str):
         mid, _, name = qual.rpartition(".")
         m = self.mods.get(mid)
-        return (m, m.classes[name]) if m and name in m.classes else (None, None)
+        if m and name in m.classes:
+            return m, m.classes[name]
+        gm = self.global_classes.get(qual)
+        if gm:
+            return self.mods[gm], self.mods[gm].classes[qual]
+        return None, None
+
+    def class_record(self, mid: str, cls: str) -> dict:
+        info = self.mods[mid].classes.get(cls) if mid in self.mods else None
+        if info is None and cls in self.global_classes:
+            info = self.mods[self.global_classes[cls]].classes.get(cls)
+        return info or {}
+
+    def method_index(self, mid: str, cls: str, name: str):
+        """(module, function index) of cls.name, also finding C++ methods defined out of line in another file."""
+        idx = self.methods.get(mid, {}).get(cls, {}).get(name)
+        if idx is not None:
+            return (mid, idx)
+        if cls in self.global_classes or (cls, name) in self.global_methods:
+            return self.global_methods.get((cls, name))
+        return None
 
     def is_model(self, qual: str, depth=0) -> bool:
         m, info = self.class_info(qual)
@@ -257,6 +315,11 @@ class Project:
 
     def resolve_import(self, imp: dict) -> Value:
         mod, name = imp["module"], imp["name"]
+        if name and f"{mod}.{name}" in self.mods and mod not in self.mods:
+            target = self.mods[f"{mod}.{name}"]
+            if target.lang == "java":                      # import com.acme.Util  ->  class Util in Util.java
+                return self.export(target.module, name)
+            return Value(ns=("module", target.module))     # Python namespace package
         if mod in self.mods:
             if name is None:
                 return Value(ns=("module", mod))
@@ -373,13 +436,17 @@ class Analyzer:
                 origins.append(Origin(route_src["label"], (self.step(fn["line"], f"request parameter `{pname}`"),)))
             if tool_src:
                 origins.append(Origin(tool_src["label"], (self.step(fn["line"], f"LLM tool argument `{pname}`"),)))
+            for s in self.p.rules.sources_with(self.lang, "param"):
+                if p["name"] and any(fnmatch.fnmatchcase(fn["name"], fp) and fnmatch.fnmatchcase(p["name"], pp)
+                                     for fp, pp in s["param"]):
+                    origins.append(Origin(s["label"], (self.step(fn["line"], f"source: `{pname}` of `{fn['name']}()`"),)))
             v = Value(_cap(origins), qual=qual, model=model)
             if p["name"]:
                 self.env[p["name"]] = v
             elif p["pattern"]:
                 self.bind(p["pattern"], v, None, fn["line"])
             index += 1
-        if fn.get("cls") and "this" not in self.env and self.lang == "js":
+        if fn.get("cls") and "this" not in self.env and self.lang != "python":
             self.env["this"] = Value(ns=("this", self.m.module, fn["cls"]))
 
     def _route_param_tainted(self, p, qual, converters) -> bool:
@@ -388,9 +455,12 @@ class Analyzer:
             dq = self.ev(d["func"]).qual or ""
             if dq.endswith(".Depends") or dq.endswith(".Security"):
                 return False
-        if qual and qual.split(".")[-1] in ("Request", "Response", "BackgroundTasks", "WebSocket", "AsyncSession", "Session"):
+        if qual and qual.split(".")[-1] in ("Request", "Response", "BackgroundTasks", "WebSocket", "AsyncSession", "Session",
+                                            "HttpServletRequest", "HttpServletResponse", "Model", "ModelMap", "Principal",
+                                            "Authentication", "BindingResult", "HttpSession", "Locale", "Pageable",
+                                            "RedirectAttributes", "Errors", "WebRequest", "ServerWebExchange"):
             return False
-        if p["ann"] and SCALAR_ANN.match(p["ann"].strip()):
+        if p["ann"] and is_scalar_ann(p["ann"]):
             return False
         if p["name"] in converters and converters[p["name"]] in ("int", "float", "uuid"):
             return False
@@ -429,6 +499,10 @@ class Analyzer:
         for env in self.closures:
             if name in env:
                 return env[name]
+        if self.lang in STATIC_LANGS and name != "this":
+            implicit = self._implicit_this(name)
+            if implicit is not None:
+                return implicit
         if self.is_module:
             menv = self.p._menv.get(self.m.module, self.env)  # finished module env, or the one being built
         else:
@@ -441,7 +515,31 @@ class Analyzer:
             return self.p.class_value(self.m.module, name)
         if name in self.m.imports:
             return self.p.resolve_import(self.m.imports[name])
+        if self.lang == "java":
+            pkg = self.m.module.rpartition(".")[0]
+            cand = f"{pkg}.{name}" if pkg else name
+            if cand in self.p.mods and name in self.p.mods[cand].classes:
+                return self.p.class_value(cand, name)
+        if self.lang == "cpp":
+            if name in self.p.global_funcs:
+                return Value(fn=self.p.global_funcs[name])
+            if name in self.p.global_classes:
+                return self.p.class_value(self.p.global_classes[name], name)
         return Value(qual=name)
+
+    def _implicit_this(self, name: str):
+        """Java/C++ code reads fields and calls methods of its own class without `this.`"""
+        this = self.env.get("this") or next((env["this"] for env in self.closures if "this" in env), None)
+        if this is None or not this.ns or this.ns[0] != "this":
+            return None
+        _, mid, cls = this.ns
+        info = self.p.class_record(mid, cls)
+        if name in info.get("fields", {}) or (mid, cls, name) in self.p.field_store:
+            return self.member(this, name, 0)
+        ref = self.p.method_index(mid, cls, name)
+        if ref is not None:
+            return Value(fn=ref)
+        return None
 
     # ------------------------------------------------------------ expressions
     def ev(self, e) -> Value:
@@ -450,6 +548,8 @@ class Analyzer:
         k = e["k"]
         if k == "name":
             v = self.lookup(e["id"])
+            if v.qual == e["id"] and not v.ns and not v.fn and e["id"] not in self.env:
+                v = self._source_check(v, e["id"], e["line"], text=e["id"])
             return v.copy(derived=v.derived | {e["id"]}) if (e["id"] in self.env or v.tainted) else v
         if k == "lit":
             return Value(qual="str" if e["t"] == "str" else None)
@@ -527,7 +627,7 @@ class Analyzer:
                     if key in env:
                         return env[key]
                 mod = self.p.mods[mid]
-                info = mod.classes.get(cls, {})
+                info = self.p.class_record(mid, cls)
                 stored = self.p.field_store.get((mid, cls, attr))
                 if attr in info.get("fields", {}):
                     sub = Analyzer(self.p, mod, None)
@@ -538,26 +638,33 @@ class Analyzer:
                     return v
                 if stored is not None:
                     return stored.copy(qual=f"$.{attr}")
-                if attr in self.p.methods.get(mid, {}).get(cls, {}):
-                    return Value(fn=(mid, self.p.methods[mid][cls][attr]))
+                ref = self.p.method_index(mid, cls, attr)
+                if ref is not None:
+                    return Value(fn=ref)
                 return Value(qual=f"$.{attr}")
             if kind == "class":
+                ref = self.p.method_index(base.ns[1], base.ns[2], attr)
+                if ref is not None:                              # static method: Util.run(x)
+                    return Value(fn=ref)
+                menv = self.p.module_env(base.ns[1]) if self.p.mods[base.ns[1]].lang == "java" else {}
+                if attr in menv:                                 # static field: Config.KEY
+                    return menv[attr]
                 return Value(qual=f"{base.qual}.{attr}")
         if base.model:
             _, info = self.p.class_info(base.model)
             ann = (info or {}).get("fields", {}).get(attr)
             if ann is not None:
-                if SCALAR_ANN.match(ann.strip()):
+                if is_scalar_ann(ann):
                     return Value(qual=ann)
                 sub_q, sub_model = Analyzer(self.p, self.p.class_info(base.model)[0], None).resolve_type(ann)
                 return Value(base.origins, base.cleared, qual=sub_q, model=sub_model, derived=base.derived)
         if base.qual and not base.ns:
             cmod, cinfo = self.p.class_info(base.qual)
             if cinfo is not None:
-                cls = base.qual.rsplit(".", 1)[1]
-                midx = self.p.methods.get(cmod.module, {}).get(cls, {}).get(attr)
-                if midx is not None:
-                    return Value(fn=(cmod.module, midx), ns=None)
+                cls = base.qual.rsplit(".", 1)[-1]
+                ref = self.p.method_index(cmod.module, cls, attr)
+                if ref is not None:
+                    return Value(fn=ref, ns=None)
                 stored = self.p.field_store.get((cmod.module, cls, attr))
                 if stored is not None:
                     return stored.copy(qual=f"$.{attr}")
@@ -602,11 +709,15 @@ class Analyzer:
                 kwv[k2] = self.ev(a)
         rules = self.p.rules
         line = e["line"]
+        fn_qual = self.p.mods[callee.fn[0]].functions[callee.fn[1]]["qual"] if callee.fn else None
         ctx = {"call": e, "args": e["args"], "kw": e["kw"], "argv": args, "kwv": kwv, "recv": recv,
-               "an": self, "qual": qual}
+               "an": self, "qual": qual, "fn_qual": fn_qual}
 
         if qual != "$" and rules.is_alias(self.lang, qual) and args:
             result = args[0].copy(origins=(), facts=[])
+        elif fn_qual and rules.sanitizer(self.lang, fn_qual, custom_only=True):
+            # only user-written sanitizers may vouch for functions defined in the scanned project
+            result = self._sanitized(rules.sanitizer(self.lang, fn_qual, custom_only=True), args, kwv, fn_qual)
         elif callee.fn:
             result = self.apply_summary(callee.fn, args, kwv, e, method=f["k"] == "attr" and recv is not None
                                         and recv.ns is not None and recv.ns[0] == "this")
@@ -619,6 +730,8 @@ class Analyzer:
             result = self._external_call(e, qual, callee, recv, args, kwv)
 
         self.check_sinks(ctx, line)
+        if qual != "$" or fn_qual:
+            self.apply_writes(e, fn_qual or qual, args, recv_expr, line)
         if recv is not None and recv_expr is not None and recv_expr["k"] == "name":
             target = self.env.get(recv_expr["id"]) or self.lookup(recv_expr["id"])
             target.facts.append((f["attr"], e))
@@ -632,10 +745,7 @@ class Analyzer:
         if qual != "$":
             san = rules.sanitizer(self.lang, qual)
             if san:
-                if "all" in san["clears"]:
-                    return Value(qual=qual)
-                v = join(args + list(kwv.values()))
-                return v.copy(cleared=v.cleared | frozenset(san["clears"]))
+                return self._sanitized(san, args, kwv, qual)
             src = rules.source_call(self.lang, qual)
             if src:
                 o = Origin(src["label"], (self.step(e["line"], f"source: {qual.rsplit('.', 1)[-1]}() result"),))
@@ -657,6 +767,12 @@ class Analyzer:
         if e["args"] and dotted(e["args"][0]):
             result.via = dotted(e["args"][0])
         return result
+
+    def _sanitized(self, san, args, kwv, qual=None) -> Value:
+        if "all" in san["clears"]:
+            return Value(qual=qual)
+        v = join(args + list(kwv.values()))
+        return v.copy(cleared=v.cleared | frozenset(san["clears"]))
 
     def apply_summary(self, fnref, args, kwv, e, method=False) -> Value:
         mid, idx = fnref
@@ -702,17 +818,88 @@ class Analyzer:
 
     def construct(self, mid, cls, args, kwv, e):
         ctor_name = "__init__" if self.p.mods[mid].lang == "python" else "constructor"
-        idx = self.p.methods.get(mid, {}).get(cls, {}).get(ctor_name)
-        if idx is None:
+        ref = self.p.method_index(mid, cls, ctor_name)
+        if ref is None:
             return
-        self.apply_summary((mid, idx), args, kwv, e)
-        params = [p for p in self.p.mods[mid].functions[idx]["params"] if not p.get("self")]
+        self.apply_summary(ref, args, kwv, e)
+        params = [p for p in self.p.mods[ref[0]].functions[ref[1]]["params"] if not p.get("self")]
         for i, attrs in self.p.ctor_fields.get((mid, cls), {}).items():
             a = args[i] if i < len(args) else kwv.get(params[i]["name"]) if i < len(params) else None
             if a is not None and a.tainted:
                 step = self.step(e["line"], f"passed to `{cls}()`")
                 for attr in attrs:
                     self.store_field((mid, cls, attr), a.with_step(step), e["line"])
+
+    @staticmethod
+    def _select(items, spec):
+        """Indices named by `0`, `2+` (2 and later), `*` (all) or `0,2`."""
+        n, out = len(items), []
+        for part in spec.split(","):
+            if part == "*":
+                out.extend(range(n))
+            elif part.endswith("+"):
+                out.extend(range(int(part[:-1]), n))
+            elif part.isdigit() and int(part) < n:
+                out.append(int(part))
+        return out
+
+    def lvalue_name(self, e):
+        """Variable that a write through this argument expression lands in (&buf, buf[i], *p, sb.append(a))."""
+        if e is None:
+            return None
+        k = e["k"]
+        if k == "name":
+            return e["id"]
+        if k == "attr":
+            return dotted(e) or self.lvalue_name(e["obj"])
+        if k == "sub":
+            return self.lvalue_name(e["obj"])
+        if k == "other" and len(e["ch"]) == 1:
+            return self.lvalue_name(e["ch"][0])
+        if k == "call" and e["func"]["k"] == "attr":
+            return self.lvalue_name(e["func"]["obj"])
+        return None
+
+    def _is_variable(self, name):
+        if name.startswith(("this.", "self.")):
+            return True
+        return any(name in env for env in [self.env] + self.closures) or \
+            bool(self.lang in STATIC_LANGS and self._implicit_this(name.split(".")[0]))
+
+    def _merge_into(self, name, v):
+        for env in [self.env] + self.closures:
+            if name in env:
+                old = env[name]
+                merged = join([old, v])
+                env[name] = merged.copy(qual=old.qual, model=old.model, ns=old.ns, fn=old.fn, ctor=old.ctor,
+                                        facts=old.facts)
+                return
+        self.env[name] = v
+
+    def apply_writes(self, e, qual, args, recv_expr, line):
+        short = qual.rsplit(".", 1)[-1]
+        for s in self.p.rules.sources_with(self.lang, "out-arg"):
+            for spec in s["out-arg"]:
+                pat, _, idx = spec.partition(":")
+                if fnmatch.fnmatchcase(qual, pat):
+                    for i in self._select(e["args"], idx):
+                        name = self.lvalue_name(e["args"][i])
+                        if name:
+                            o = Origin(s["label"], (self.step(line, f"source: {short}() writes into `{name}`"),))
+                            self._merge_into(name, Value((o,)))
+        for pat, src, dst in self.p.rules.writes.get(self.lang, []):
+            if not fnmatch.fnmatchcase(qual, pat):
+                continue
+            v = join([args[i] for i in self._select(args, src)])
+            if not v.tainted:
+                continue
+            targets = [recv_expr] if dst == "recv" else [e["args"][i] for i in self._select(e["args"], dst)]
+            for t in targets:
+                name = self.lvalue_name(t)
+                if name and dst == "recv" and not self._is_variable(name):
+                    continue                      # std::getline(...) must not taint the namespace `std`
+                if name:
+                    self._merge_into(name, v.taint_only().with_step(self.step(line, f"written into `{name}` by {short}()")))
 
     def run_callback(self, idx, recv_taint):
         cb = Analyzer(self.p, self.m, idx, closures=[self.env] + self.closures, summary=self.summary,
@@ -723,8 +910,9 @@ class Analyzer:
 
     # ------------------------------------------------------------ sinks
     def check_sinks(self, ctx, line):
-        qual = ctx["qual"]
         for rule in self.p.rules.for_lang(self.lang):
+            # user rules may name calls to functions defined in the scanned project; built-ins keep using the call name
+            qual = ctx["fn_qual"] if (ctx.get("fn_qual") and rule.custom) else ctx["qual"]
             for spec in rule.sinks:
                 if spec.special == "unescaped-template" and any(fnmatch.fnmatchcase(qual, x) for x in spec.extra):
                     self.check_template(rule, ctx, line)
@@ -796,6 +984,8 @@ class Analyzer:
             k = s["k"]
             if k == "assign":
                 v = self.ev(s["value"])
+                if self.lang in STATIC_LANGS and s.get("ann"):
+                    v = self.typed(v, s["ann"])
                 for t in s["targets"]:
                     self.bind(t, v, s["value"], s["line"])
                 self.check_secret(s)
@@ -926,6 +1116,10 @@ class Analyzer:
                     self.store_field((owner.ns[1], owner.ns[2], t["attr"]), v, line)
         elif k == "sub":
             self.ev(t["obj"])
+            if self.lang in STATIC_LANGS and v.tainted:             # buf[i] = c taints buf
+                name = self.lvalue_name(t)
+                if name:
+                    self._merge_into(name, v.taint_only())
         elif k == "pattern":
             items = value_expr["items"] if value_expr and value_expr["k"] == "coll" else None
             for el in t["elts"]:
@@ -940,6 +1134,17 @@ class Analyzer:
                 self.bind(el["target"], sub, None, line)
             if t.get("rest"):
                 self.bind(t["rest"], Value(v.origins, v.cleared, derived=v.derived), None, line)
+
+    def typed(self, v: Value, ann: str) -> Value:
+        """Apply a Java/C++ declared type: gives the variable its class for rule matching, and numbers carry no payload."""
+        if v.ns or v.fn:
+            return v
+        qual, model = self.resolve_type(ann.rstrip("*&[] "))
+        if v.qual is None and qual and qual not in UNTYPED_ANN:
+            v = v.copy(qual=qual, model=model)
+        if v.tainted and is_scalar_ann(ann):
+            v = v.copy(cleared=v.cleared | NON_MEMORY_FAMILIES)   # a tainted length can still overflow a buffer
+        return v
 
     def store_field(self, key, v: Value, line):
         if self.fn and self.fn["name"] in ("__init__", "constructor"):

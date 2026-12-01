@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from engine.suppress import is_suppressed
+
 from . import __version__
 
 SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
@@ -55,6 +57,7 @@ def build_data(findings, stats=None):
             "id": f"f{i + 1}", "rule": f["rule"], "cwe": f["cwe"], "severity": f["severity"], "title": f["title"],
             "message": f["message"], "fix": f["fix"], "uri": f["uri"], "line": f["line"], "kind": f["kind"],
             "lang": f["lang"], "label": f.get("label"), "steps": steps,
+            "hidden": is_suppressed(f), "suppression": f.get("suppression"),
             "triage": {k: t.get(k) for k in ("verdict", "confidence", "reason", "model", "suppressed", "would_suppress")}
             if t else None,
         })
@@ -168,7 +171,7 @@ h2 { font-size: 15px; font-weight: 650; margin: 30px 0 12px; }
     <span id="sevs"></span>
     <input type="search" id="q" placeholder="Search file, rule or title" aria-label="Search findings">
     <select id="rule" aria-label="Filter by rule"><option value="">All rules</option></select>
-    <label><input type="checkbox" id="showHidden"> Show findings hidden by triage</label>
+    <label><input type="checkbox" id="showHidden"> Show suppressed findings</label>
   </div>
 </header>
 <main>
@@ -196,7 +199,7 @@ h2 { font-size: 15px; font-weight: 650; margin: 30px 0 12px; }
     return n;
   }
   function dot(sev) { var d = el("span", { "class": "dot", "aria-hidden": "true" }); d.style.background = "var(--" + sev + ")"; return d; }
-  function hidden(f) { return !!(f.triage && f.triage.suppressed); }
+  function hidden(f) { return !!f.hidden; }
 
   var m = DATA.meta, sub = [];
   sub.push(all.length + (all.length === 1 ? " finding" : " findings"));
@@ -245,7 +248,7 @@ h2 { font-size: 15px; font-weight: 650; margin: 30px 0 12px; }
       var b = el("button", { type: "button", "data-id": f.id, "aria-current": String(state.current === f.id) }, [
         dot(f.severity), el("span", { "class": "li-title", text: f.title }),
         el("span", { "class": "li-loc", text: f.uri + ":" + f.line }),
-        hidden(f) ? el("span", { "class": "li-hidden", text: "Hidden by triage" }) : null
+        hidden(f) ? el("span", { "class": "li-hidden", text: f.suppression ? "Suppressed (" + (f.suppression.kind === "inline" ? "inline comment" : "rule file") + ")" : "Hidden by triage" }) : null
       ]);
       b.addEventListener("click", function () { select(f.id, true); });
       list.appendChild(el("li", null, [b]));
@@ -300,6 +303,9 @@ h2 { font-size: 15px; font-weight: 650; margin: 30px 0 12px; }
     d.appendChild(el("h2", { text: "How to fix it" }));
     d.appendChild(el("p", { "class": "fix", text: f.fix }));
 
+    if (f.suppression) {
+      d.appendChild(el("p", { "class": "triage", text: "Suppressed by " + (f.suppression.kind === "inline" ? "an inline cxsast-ignore comment" : "rule file entry " + f.suppression.by) + ": " + f.suppression.reason }));
+    }
     var t = f.triage;
     if (t && t.verdict && !(t.reason || "").startsWith("mock")) {
       var verdict = { true_positive: "real issue", false_positive: "false positive", needs_review: "needs review" }[t.verdict] || t.verdict;

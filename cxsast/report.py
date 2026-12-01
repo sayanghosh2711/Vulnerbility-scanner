@@ -4,6 +4,8 @@ from __future__ import annotations
 import hashlib
 import re
 
+from engine.suppress import is_suppressed, reason_of, source_of
+
 from . import __version__
 
 LEVEL = {"critical": "error", "high": "error", "medium": "warning", "low": "note"}
@@ -58,11 +60,16 @@ def to_sarif(findings, rules, stats=None):
                 {"location": {"physicalLocation": {"artifactLocation": {"uri": s["uri"]},
                                                    "region": {"startLine": s["line"]}},
                               "message": {"text": s["note"]}}} for s in f["path"]]}]}]
+        sp = f.get("suppression")
+        if sp:
+            res["properties"]["suppression"] = sp
+            res["suppressions"] = [{"kind": "inSource" if sp["kind"] == "inline" else "external", "status": "accepted",
+                                    "justification": sp["reason"]}]
         t = f.get("triage")
         if t:
             res["properties"]["triage"] = {k: t.get(k) for k in ("verdict", "confidence", "reason", "model",
                                                                   "would_suppress")}
-            if t["suppressed"]:
+            if t["suppressed"] and not sp:
                 res["suppressions"] = [{"kind": "external", "status": "accepted",
                                         "justification": f"LLM triage ({t['model']}): {t['reason']}"}]
         results.append(res)
@@ -75,12 +82,12 @@ def to_sarif(findings, rules, stats=None):
 
 
 def to_markdown(findings, stats=None):
-    active = [f for f in findings if not (f.get("triage") or {}).get("suppressed")]
-    hidden = [f for f in findings if (f.get("triage") or {}).get("suppressed")]
+    active = [f for f in findings if not is_suppressed(f)]
+    hidden = [f for f in findings if is_suppressed(f)]
     active.sort(key=lambda f: (ORDER.get(f["severity"], 9), f["uri"], f["line"]))
     counts = {s: sum(f["severity"] == s for f in active) for s in ORDER}
     out = ["# cxsast-lite report", ""]
-    out.append("| Critical | High | Medium | Low | Suppressed by triage |")
+    out.append("| Critical | High | Medium | Low | Suppressed |")
     out.append("|---:|---:|---:|---:|---:|")
     out.append(f"| {counts['critical']} | {counts['high']} | {counts['medium']} | {counts['low']} | {len(hidden)} |")
     if stats:
@@ -89,16 +96,16 @@ def to_markdown(findings, stats=None):
     for f in active:
         out += _md_finding(f)
     if hidden:
-        out += ["", "<details><summary>Findings suppressed by LLM triage (" + str(len(hidden)) + ")</summary>", ""]
+        out += ["", "<details><summary>Suppressed findings (" + str(len(hidden)) + ")</summary>", ""]
         for f in hidden:
-            out.append(f"- `{f['uri']}:{f['line']}` {f['title']}: {f['triage']['reason']}")
+            out.append(f"- `{f['uri']}:{f['line']}` {f['title']} ({source_of(f)}): {reason_of(f)}")
         out += ["", "</details>"]
     return "\n".join(out) + "\n"
 
 
 def _md_finding(f):
     n = _cwe_num(f["cwe"])
-    lang = "python" if f["lang"] == "python" else "ts"
+    lang = {"python": "python", "js": "ts", "java": "java", "cpp": "cpp"}.get(f["lang"], "")
     lines = ["", f"## [{f['severity'].upper()}] {f['title']} in `{f['uri']}:{f['line']}`", "",
              f"Rule `{f['rule']}` · [{f['cwe']}](https://cwe.mitre.org/data/definitions/{n}.html)" if n
              else f"Rule `{f['rule']}`", "", f["message"], "", f"```{lang}", f"{f['line']}: {f['snippet']}", "```"]

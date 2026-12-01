@@ -464,7 +464,7 @@ def test_sarif_has_flows_fixes_and_suppressions():
     assert len(run_["results"][0]["codeFlows"][0]["threadFlows"][0]["locations"]) == 2
     assert "suppressions" in run_["results"][1] and "suppressions" not in run_["results"][0]
     md = to_markdown([f1, f2])
-    assert "Source to sink" in md and "**Fix:**" in md and "suppressed by LLM triage (1)" in md
+    assert "Source to sink" in md and "**Fix:**" in md and "Suppressed findings (1)" in md
 
 
 def test_cli_fail_on_exit_code():
@@ -835,3 +835,597 @@ def test_html_report_is_self_contained_and_escapes_code():
         assert "innerHTML" not in TEMPLATE and "http" not in TEMPLATE.split("<script>")[0].replace("http-equiv", "")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_test_code_is_skipped_unless_requested():
+    files = {"src/app.py": FLASK + "@app.route('/')\ndef i():\n    return eval(request.args['e'])\n",
+             "src/app.spec.ts": "const apiKey = 'sk-live-1234567890abcdef'\n",
+             "tests/test_x.py": "API_KEY = 'sk-live-1234567890abcdef'\n",
+             "src/auth_test.py": "SECRET_KEY = 'sk-live-1234567890abcdef'\n"}
+    assert {r for r, _, _ in hits(run(files))} == {"PY-CODE"}
+    assert {r for r, _, _ in hits(run(files, include_tests=True))} >= {"PY-CODE", "PY-SECRET", "JS-SECRET"}
+
+
+# ----------------------------------------------------------------- custom rules and suppressions
+def rules_dir(text: str):
+    d = Path(tempfile.mkdtemp(prefix="cxsast-rules-"))
+    (d / "mine.cxql").write_text(textwrap.dedent(text).lstrip("\n"))
+    return d
+
+
+def run_with(files, rule_text=None, **kw):
+    from engine.rules import load_rules
+    d = rules_dir(rule_text) if rule_text else None
+    try:
+        rs = load_rules(d) if d else RULES
+        tmp = Path(tempfile.mkdtemp(prefix="cxsast-test-"))
+        try:
+            for rel, text in files.items():
+                p = tmp / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(src(text))
+            fs, stats = scan([str(tmp)], rules=rs, warn=lambda m: None, **kw)
+            return fs, stats
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    finally:
+        if d:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def test_custom_source_adds_detection_and_keeps_builtins():
+    code = """
+import acme_queue, sqlite3
+def handle():
+    msg = acme_queue.receive()
+    sqlite3.connect("x").execute("SELECT * FROM t WHERE n = '" + msg + "'")
+    eval(msg)
+"""
+    assert hits(run_with({"w.py": code}, None)[0]) == []
+    fs, _ = run_with({"w.py": code}, """
+        source acme-queue
+          lang python
+          label user-input
+          call-result acme_queue.receive
+    """)
+    assert {r for r, _, _ in hits(fs)} == {"PY-SQLI", "PY-CODE"}      # built-in rules still active
+
+
+def test_custom_sanitizer_removes_false_positive_for_library_and_project_functions():
+    rule = """
+        sanitizer acme-clean
+          lang python
+          call *.clean_sql
+          clears sqli
+    """
+    lib = FLASK + """
+import sqlite3
+from acme.clean import clean_sql
+@app.route("/a")
+def a():
+    q = clean_sql(request.args["n"])
+    sqlite3.connect("x").execute("SELECT * FROM t WHERE n = '" + q + "'")
+    return ""
+"""
+    own = {"helpers.py": "def clean_sql(v):\n    return v.replace(\"'\", \"''\")\n",
+           "web.py": FLASK + """
+import sqlite3
+from helpers import clean_sql
+@app.route("/a")
+def a():
+    q = clean_sql(request.args["n"])
+    sqlite3.connect("x").execute("SELECT * FROM t WHERE n = '" + q + "'")
+    return ""
+"""}
+    assert hits(run_with({"a.py": lib})[0], "PY-SQLI")                      # noisy without the rule
+    assert hits(run_with(own)[0], "PY-SQLI")
+    assert hits(run_with({"a.py": lib}, rule)[0], "PY-SQLI") == []
+    assert hits(run_with(own, rule)[0], "PY-SQLI") == []
+    other = lib.replace("sqlite3.connect", "sqlite3.connect").replace("clean_sql(request", "str(request")
+    assert hits(run_with({"a.py": other}, rule)[0], "PY-SQLI")              # only the named function is trusted
+
+
+def test_custom_sink_matches_project_function_and_wrapper():
+    code = {"db.py": "def run_sql(q):\n    return q\n",
+            "web.py": FLASK + """
+import db
+@app.route("/a")
+def a():
+    return db.run_sql("SELECT 1 WHERE x = '" + request.args["x"] + "'")
+"""}
+    rule = """
+        rule ACME-SQL
+          lang python
+          kind taint
+          cwe CWE-89
+          severity high
+          title SQL via run_sql
+          sink *.run_sql arg=0
+          message m
+          fix f
+    """
+    assert hits(run_with(code)[0], "ACME-SQL") == []
+    got = hits(run_with(code, rule)[0], "ACME-SQL")
+    assert got == [("ACME-SQL", "web.py", at(code["web.py"], "db.run_sql"))]
+
+
+def test_rule_with_same_id_replaces_builtin():
+    code = {"c.py": "import hashlib\ndef f(t):\n    return hashlib.md5(t).hexdigest()\n"}
+    base = [f for f in run_with(code)[0] if f["rule"] == "PY-WEAK-HASH"]
+    assert base and base[0]["severity"] == "medium"
+    tuned = [f for f in run_with(code, """
+        rule PY-WEAK-HASH
+          lang python
+          kind pattern
+          cwe CWE-327
+          severity low
+          title Weak hash algorithm
+          match hashlib.md5
+          message m
+          fix f
+    """)[0] if f["rule"] == "PY-WEAK-HASH"]
+    assert len(tuned) == 1 and tuned[0]["severity"] == "low"
+
+
+def test_inline_ignore_comments():
+    code = FLASK + """
+@app.route("/a")
+def a():
+    return eval(request.args["a"])  # cxsast-ignore: PY-CODE -- sandboxed upstream
+@app.route("/b")
+def b():
+    # cxsast-ignore: PY-SQLI -- different rule, must not hide the eval
+    return eval(request.args["b"])
+@app.route("/c")
+def c():
+    return eval(request.args["c"])  # cxsast-ignore
+"""
+    fs, stats = run_with({"a.py": code})
+    by_line = {f["line"]: f for f in fs}
+    a, b, c = at(code, 'args["a"]'), at(code, 'args["b"]'), at(code, 'args["c"]')
+    assert by_line[a]["suppression"]["reason"] == "sandboxed upstream" and by_line[a]["suppression"]["kind"] == "inline"
+    assert "suppression" not in by_line[b]
+    assert by_line[c]["suppression"]["reason"] == "no reason given"
+    assert stats["suppressed_inline"] == 2
+    fs2, _ = run_with({"a.py": code}, inline_ignore=False)
+    assert not any(f.get("suppression") for f in fs2)
+    js = """
+export const h = (req: any) => {
+  eval(req.query.x) // cxsast-ignore: JS-CODE -- reviewed
+  /* cxsast-ignore: JS-CODE -- block comment form */
+  eval(req.query.y)
+}
+"""
+    needs_node()
+    assert all(f.get("suppression") for f in run_with({"h.ts": js})[0] if f["rule"] == "JS-CODE")
+
+
+def test_suppress_block_scopes_by_rule_and_path_and_audits_in_sarif():
+    from cxsast.report import to_sarif
+    files = {"legacy/old.py": "import hashlib\ndef f(t):\n    return hashlib.md5(t).hexdigest()\n",
+             "new/fresh.py": "import hashlib\ndef f(t):\n    return hashlib.md5(t).hexdigest()\n"}
+    from engine.rules import load_rules
+    d = rules_dir("""
+        suppress legacy-hash
+          rule PY-WEAK-HASH
+          path legacy/*
+          reason cache keys only (SEC-1)
+    """)
+    try:
+        fs, stats = run_with(files, (d / "mine.cxql").read_text())
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    state = {f["file"]: bool(f.get("suppression")) for f in fs}
+    assert state == {"legacy/old.py": True, "new/fresh.py": False}
+    for f in fs:
+        f["uri"] = f["file"]
+        for s_ in f["path"]:
+            s_["uri"] = s_["file"]
+    res = {r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]: r for r in to_sarif(fs, load_rules())["runs"][0]["results"]}
+    assert res["legacy/old.py"]["suppressions"][0]["justification"] == "cache keys only (SEC-1)"
+    assert "suppressions" not in res["new/fresh.py"]
+
+
+def test_suppressed_findings_do_not_fail_the_gate_or_cost_llm_calls():
+    from cxsast.cli import main
+    from llm_bridge.triage import triage
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        (tmp / "a.py").write_text(FLASK + "@app.route('/')\ndef i():\n    return eval(request.args['e'])  # cxsast-ignore: PY-CODE -- ok\n")
+        out = tmp / "o.sarif"
+        assert main(["scan", str(tmp), "--no-triage", "-o", str(out), "--fail-on", "high"]) == 0
+        assert main(["scan", str(tmp), "--no-triage", "-o", str(out), "--fail-on", "high", "--no-inline-ignore"]) == 1
+        fs, _ = scan([str(tmp)], warn=lambda m: None)
+        stats = triage(fs, _Fixed("{}"))
+        assert stats["calls"] == 0 and stats["already_suppressed"] == 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_rule_checker_catches_mistakes():
+    from engine.rules import lint
+    bad = rules_dir("""
+        rule BAD-1
+          lang python
+          kind taint
+          cwe 89
+          severity urgent
+          title t
+          sink *.x arg=zero when=no-such-condition
+          sink @no-such-matcher
+          mesage typo here
+          message m
+          fix f
+        sanitizer S1
+          lang python
+          call *.clean
+        suppress NOREASON
+          rule PY-X
+        widget W
+    """)
+    try:
+        errors, warnings = lint(bad)
+        text = "\n".join(errors)
+        for needle in ("cwe must look like", "severity must be", "unknown key 'mesage'", "unknown condition when=no-such-condition",
+                       "unknown special matcher @no-such-matcher", "arg= must be a number", "needs a 'clears' line",
+                       "needs a 'reason' line", "unknown block kind 'widget'"):
+            assert needle in text, (needle, text)
+        good = rules_dir((ROOT / "examples" / "custom-rules.cxql").read_text())
+        assert lint(good) == ([], [])
+        assert lint(ROOT / "rules") == ([], [])
+        shutil.rmtree(good, ignore_errors=True)
+    finally:
+        shutil.rmtree(bad, ignore_errors=True)
+
+
+def test_cli_rules_flag_adds_checks_and_rejects_broken_files():
+    from cxsast.cli import main
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        (tmp / "a.py").write_text(FLASK + "@app.route('/')\ndef i():\n    return eval(request.args['e'])\n")
+        good = tmp / "good.cxql"
+        good.write_text((ROOT / "examples" / "custom-rules.cxql").read_text())
+        out = tmp / "o.sarif"
+        assert main(["scan", str(tmp / "a.py"), "--no-triage", "--rules", str(good), "-o", str(out)]) == 0
+        assert json.loads(out.read_text())["runs"][0]["results"][0]["ruleId"] == "PY-CODE"      # built-ins kept
+        broken = tmp / "broken.cxql"
+        broken.write_text("rule X\n  kind taint\n")
+        assert main(["scan", str(tmp / "a.py"), "--no-triage", "--rules", str(broken), "-o", str(out)]) == 2
+        assert main(["rules", "check", str(good)]) == 0 and main(["rules", "check", str(broken)]) == 1
+        assert main(["rules", "list", str(good)]) == 0
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ----------------------------------------------------------------- Java
+_JAVA_STATUS = None
+
+
+def needs_java():
+    global _JAVA_STATUS
+    if _JAVA_STATUS is None:
+        from engine.scanner import java_frontend_status
+        _JAVA_STATUS = java_frontend_status()
+    ok, detail = _JAVA_STATUS
+    assert ok, f"Java front end unavailable: {detail}"
+
+
+SPRING = """
+package com.acme.web;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import org.springframework.web.bind.annotation.*;
+"""
+
+
+def test_java_spring_sqli_and_safe_variants():
+    needs_java()
+    code = SPRING + """
+@RestController
+public class UserController {
+    private Connection conn;
+
+    @GetMapping("/a")
+    public void a(@RequestParam String name, @RequestParam int limit) throws Exception {
+        Statement st = conn.createStatement();
+        st.executeQuery("SELECT * FROM users WHERE name = '" + name + "'");
+        st.executeQuery("SELECT * FROM users LIMIT " + limit);
+        PreparedStatement ps = conn.prepareStatement("SELECT * FROM users WHERE name = ?");
+        ps.setString(1, name);
+        ps.executeQuery();
+        StringBuilder sb = new StringBuilder("SELECT * FROM t WHERE x = '");
+        sb.append(name).append("'");
+        st.execute(sb.toString());
+        int id = Integer.parseInt(name);
+        st.executeQuery("SELECT * FROM t WHERE id = " + id);
+    }
+}
+"""
+    got = hits(run({"src/main/java/com/acme/web/UserController.java": code}), "JAVA-SQLI")
+    assert [l for _, _, l in got] == [at(code, "name = '\" + name"), at(code, "st.execute(sb")]
+
+
+def test_java_servlet_cmdi_xss_path_and_encoding():
+    needs_java()
+    code = """
+package app;
+
+import java.io.File;
+import java.io.IOException;
+import javax.servlet.http.*;
+import org.apache.commons.io.FilenameUtils;
+import org.owasp.encoder.Encode;
+
+public class Diag extends HttpServlet {
+    protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+        String host = req.getParameter("host");
+        Runtime.getRuntime().exec("ping -c 1 " + host);
+        new ProcessBuilder("ping", "-c", "1", "localhost").start();
+        resp.getWriter().println("<p>" + host + "</p>");
+        resp.getWriter().println("<p>" + Encode.forHtml(host) + "</p>");
+        File f = new File("/srv/files", req.getParameter("name"));
+        File g = new File("/srv/files", FilenameUtils.getName(req.getParameter("name")));
+        resp.sendRedirect(req.getParameter("next"));
+    }
+}
+"""
+    got = hits(run({"app/Diag.java": code}))
+    assert ("JAVA-CMDI", "app/Diag.java", at(code, "getRuntime().exec")) in got
+    assert ("JAVA-CMDI", "app/Diag.java", at(code, "localhost")) not in got
+    assert [g for g in got if g[0] == "JAVA-XSS"] == [("JAVA-XSS", "app/Diag.java", at(code, '"<p>" + host'))]
+    assert [g for g in got if g[0] == "JAVA-PATH"] == [("JAVA-PATH", "app/Diag.java", at(code, "File f ="))]
+    assert ("JAVA-REDIRECT", "app/Diag.java", at(code, "sendRedirect")) in got
+
+
+def test_java_cross_file_constructor_field_and_static_helper():
+    needs_java()
+    ctrl = SPRING + """
+import com.acme.db.UserRepo;
+
+@RestController
+public class C {
+    private final UserRepo repo;
+    public C(UserRepo repo) { this.repo = repo; }
+
+    @PostMapping("/f")
+    public Object f(@RequestParam String email) {
+        Shell.run(email);
+        audit(email);
+        return repo.byEmail(email);
+    }
+
+    private void audit(String v) throws Exception { Runtime.getRuntime().exec(new String[]{"logger", v}); }
+}
+"""
+    repo = """
+package com.acme.db;
+
+import javax.persistence.EntityManager;
+
+public class UserRepo {
+    private EntityManager em;
+    public Object byEmail(String email) {
+        return em.createQuery("FROM User u WHERE u.email = '" + email + "'").getResultList();
+    }
+}
+"""
+    shell = """
+package com.acme.web;
+
+public class Shell {
+    public static void run(String arg) throws Exception { Runtime.getRuntime().exec("sh -c " + arg); }
+}
+"""
+    fs = run({"com/acme/web/C.java": ctrl, "com/acme/db/UserRepo.java": repo, "com/acme/web/Shell.java": shell})
+    got = hits(fs)
+    assert ("JAVA-SQLI", "com/acme/db/UserRepo.java", at(repo, "createQuery")) in got
+    assert ("JAVA-CMDI", "com/acme/web/Shell.java", at(shell, "sh -c")) in got
+    assert ("JAVA-CMDI", "com/acme/web/C.java", at(ctrl, "logger")) in got
+    sqli = [f for f in fs if f["rule"] == "JAVA-SQLI"][0]
+    assert sqli["path"][0]["file"] == "com/acme/web/C.java" and sqli["path"][-1]["file"] == "com/acme/db/UserRepo.java"
+
+
+def test_java_xxe_deser_crypto_secret_and_lambdas():
+    needs_java()
+    weak = """
+package x;
+
+import java.io.ObjectInputStream;
+import java.security.MessageDigest;
+import java.util.List;
+import javax.crypto.Cipher;
+import javax.servlet.http.HttpServletRequest;
+import javax.xml.parsers.DocumentBuilderFactory;
+
+public class W {
+    private static final String API_KEY = "sk_live_51HxQ2bExampleKey";
+    void f(HttpServletRequest req) throws Exception {
+        DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+        dbf.newDocumentBuilder().parse(req.getInputStream());
+        new ObjectInputStream(req.getInputStream()).readObject();
+        MessageDigest.getInstance("MD5");
+        MessageDigest.getInstance("SHA-256");
+        Cipher.getInstance("DES/CBC/PKCS5Padding");
+        Cipher.getInstance("AES/GCM/NoPadding");
+        List<String> names = List.of(req.getParameter("n"));
+        names.forEach(n -> { try { Runtime.getRuntime().exec(n); } catch (Exception e) { } });
+    }
+}
+"""
+    safe = weak.replace("DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();",
+                        'DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();\n'
+                        '        dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);')
+    got = hits(run({"x/W.java": weak}))
+    assert ("JAVA-XXE", "x/W.java", at(weak, ".parse(")) in got
+    assert ("JAVA-DESER", "x/W.java", at(weak, "ObjectInputStream(req")) in got
+    assert [g for g in got if g[0] == "JAVA-WEAK-HASH"] == [("JAVA-WEAK-HASH", "x/W.java", at(weak, '"MD5"'))]
+    assert [g for g in got if g[0] == "JAVA-WEAK-CIPHER"] == [("JAVA-WEAK-CIPHER", "x/W.java", at(weak, '"DES/'))]
+    assert ("JAVA-SECRET", "x/W.java", at(weak, "API_KEY")) in got
+    assert ("JAVA-CMDI", "x/W.java", at(weak, "exec(n)")) in got
+    assert "JAVA-XXE" not in {g[0] for g in hits(run({"x/W.java": safe}))}
+
+
+def test_java_parse_error_does_not_abort():
+    needs_java()
+    ok = "package p;\nimport javax.servlet.http.*;\npublic class Ok { void f(HttpServletRequest r) throws Exception " \
+         "{ Runtime.getRuntime().exec(r.getParameter(\"c\")); } }\n"
+    fs, _ = run_with({"p/Bad.java": "public class Bad { void f( { ", "p/Ok.java": ok})
+    assert ("JAVA-CMDI", "p/Ok.java", 3) in hits(fs)
+
+
+# ----------------------------------------------------------------- C / C++
+def test_cpp_argv_through_buffers_to_system_and_format_string():
+    code = """
+#include <cstdio>
+#include <cstring>
+#include <cstdlib>
+int main(int argc, char *argv[]) {
+    char host[64];
+    char cmd[256];
+    strcpy(host, argv[1]);
+    snprintf(cmd, sizeof(cmd), "ping -c 1 %s", host);
+    system(cmd);
+    system("uptime");
+    printf(argv[1]);
+    printf("%s\\n", argv[1]);
+    return 0;
+}
+"""
+    fs = run({"main.cpp": code})
+    got = hits(fs)
+    assert ("CPP-CMDI", "main.cpp", at(code, "system(cmd)")) in got
+    assert ("CPP-CMDI", "main.cpp", at(code, '"uptime"')) not in got
+    assert [g for g in got if g[0] == "CPP-FORMAT"] == [("CPP-FORMAT", "main.cpp", at(code, "printf(argv[1])"))]
+    assert ("CPP-BUFFER", "main.cpp", at(code, "strcpy")) in got
+    notes = [s["note"] for s in [f for f in fs if f["rule"] == "CPP-CMDI"][0]["path"]]
+    assert any("strcpy" in n for n in notes) and any("snprintf" in n for n in notes), notes
+
+
+def test_cpp_sql_and_numeric_sanitizer():
+    code = """
+#include <sqlite3.h>
+#include <string>
+int run(sqlite3 *db, int argc, char **argv);
+int main(int argc, char *argv[]) {
+    sqlite3 *db;
+    std::string q = "SELECT * FROM users WHERE name = '" + std::string(argv[1]) + "'";
+    sqlite3_exec(db, q.c_str(), nullptr, nullptr, nullptr);
+    int id = atoi(argv[2]);
+    std::string q2 = "SELECT * FROM users WHERE id = " + std::to_string(id);
+    sqlite3_exec(db, q2.c_str(), nullptr, nullptr, nullptr);
+    sqlite3_stmt *st;
+    sqlite3_prepare_v2(db, "SELECT * FROM users WHERE name = ?", -1, &st, nullptr);
+    sqlite3_bind_text(st, 1, argv[1], -1, SQLITE_TRANSIENT);
+    return 0;
+}
+"""
+    got = hits(run({"db.cpp": code}), "CPP-SQLI")
+    assert got == [("CPP-SQLI", "db.cpp", at(code, "q.c_str()"))]
+
+
+def test_cpp_stdin_getline_cin_getenv_recv():
+    code = """
+#include <iostream>
+#include <fstream>
+#include <string>
+#include <sys/socket.h>
+void f(int sock) {
+    std::string line;
+    std::getline(std::cin, line);
+    std::ifstream in(line);
+    std::ifstream cfg("/etc/app.conf");
+    std::string setting;
+    std::getline(cfg, setting);
+    std::ifstream ok(setting);
+    char word[32];
+    std::cin >> word;
+    system(word);
+    const char *home = getenv("HOME");
+    FILE *fp = fopen(home, "r");
+    char buf[512];
+    recv(sock, buf, sizeof(buf), 0);
+    popen(buf, "r");
+}
+"""
+    got = hits(run({"io.cpp": code}))
+    assert ("CPP-PATH", "io.cpp", at(code, "std::ifstream in(line)")) in got
+    assert ("CPP-PATH", "io.cpp", at(code, "std::ifstream ok(setting)")) not in got
+    assert ("CPP-CMDI", "io.cpp", at(code, "system(word)")) in got
+    assert ("CPP-PATH", "io.cpp", at(code, "fopen(home")) in got
+    assert ("CPP-CMDI", "io.cpp", at(code, "popen(buf")) in got
+
+
+def test_cpp_classes_across_header_and_source_and_lambdas():
+    header = """
+#pragma once
+#include <string>
+#include <sqlite3.h>
+class UserDao {
+ public:
+  explicit UserDao(sqlite3 *db);
+  int find(const std::string &name);
+ private:
+  sqlite3 *db_;
+};
+"""
+    impl = """
+#include "dao.h"
+UserDao::UserDao(sqlite3 *db) : db_(db) {}
+int UserDao::find(const std::string &name) {
+  std::string q = "SELECT id FROM users WHERE name = '" + name + "'";
+  return sqlite3_exec(db_, q.c_str(), nullptr, nullptr, nullptr);
+}
+"""
+    main = """
+#include "dao.h"
+#include <cstdlib>
+int main(int argc, char **argv) {
+  sqlite3 *db = nullptr;
+  UserDao dao(db);
+  dao.find(argv[1]);
+  auto run = [&](const char *c) { system(c); };
+  run(argv[2]);
+  return 0;
+}
+"""
+    got = hits(run({"dao.h": header, "dao.cpp": impl, "main.cpp": main}))
+    assert ("CPP-SQLI", "dao.cpp", at(impl, "sqlite3_exec")) in got
+    assert ("CPP-CMDI", "main.cpp", at(main, "system(c)")) in got
+
+
+def test_cpp_patterns_secret_and_parser_robustness():
+    code = """
+#include <stdio.h>
+#include <openssl/md5.h>
+#define BUF 64
+#define CALL(x) do { x; } while (0)
+static const char *DB_PASSWORD = "hunter2-prod-2024";
+template <typename T, int N = 3> struct Box { T items[N]; T get(int i) const { return items[i]; } };
+namespace a::b { inline int twice(int v) { return v << 1; } }
+int g() {
+    char name[BUF];
+    gets(name);
+    scanf("%s", name);
+    scanf("%63s", name);
+    unsigned char out[16];
+    MD5((const unsigned char *)name, 5, out);
+    CALL(puts("x"));
+    int arr[] = {1, 2, 3};
+    for (auto &x : arr) { x = a::b::twice(x); }
+    return Box<int>{}.get(0) ? 1 : 0;
+}
+"""
+    got = hits(run({"p.c": code}))
+    assert ("CPP-SECRET", "p.c", at(code, "DB_PASSWORD")) in got
+    assert ("CPP-GETS", "p.c", at(code, "gets(name)")) in got
+    assert [g for g in got if g[0] == "CPP-SCANF-UNBOUNDED"] == [("CPP-SCANF-UNBOUNDED", "p.c", at(code, '"%s"'))]
+    assert ("CPP-WEAK-HASH", "p.c", at(code, "MD5((")) in got
+    garbage = run({"junk.cpp": "class { ;; template <<< ] } int main( { return ) ; } }}} \n#if X\n"})
+    assert isinstance(garbage, list)
+
+
+def test_rule_files_cover_all_languages():
+    langs = {r.lang for r in RULES.rules}
+    assert {"python", "js", "java", "cpp"} <= langs

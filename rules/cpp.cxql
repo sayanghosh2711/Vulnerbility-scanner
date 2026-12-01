@@ -1,0 +1,303 @@
+# ---------------------------------------------------------------- sources
+source cpp-program-input
+  lang cpp
+  label user-input
+  param main argv
+  param wmain argv
+  param WinMain lpCmdLine
+  param main envp
+  call-result getenv secure_getenv std.getenv _wgetenv GetCommandLineA GetCommandLineW GetCommandLine
+  attr stdin std.cin cin wcin std.wcin
+
+source cpp-network-input
+  lang cpp
+  label user-input
+  out-arg recv:1 recvfrom:1 recvmsg:1 gets:0 scanf:1+ wscanf:1+ getchar:0 SSL_read:1 BIO_read:1
+  out-arg mg_get_var:2 QueryString:0
+
+# ---------------------------------------------------------------- sanitizers
+sanitizer cpp-numeric
+  lang cpp
+  call atoi atol atoll atof strtol strtoll strtoul strtoull strtod strtof std.stoi std.stol std.stoll std.stoul
+  call std.stoull std.stod std.stof stoi stol stoll stoul stod int long unsigned size_t strlen std.strlen
+  call *.size *.length *.empty *.find *.compare isdigit isalnum
+  clears all
+
+sanitizer cpp-basename
+  lang cpp
+  call basename std.filesystem.path.filename *.filename PathFindFileNameA PathFindFileNameW
+  clears path
+
+sanitizer cpp-sql-escape
+  lang cpp
+  call sqlite3_mprintf_q mysql_real_escape_string PQescapeLiteral PQescapeStringConn *.quote *.esc
+  clears sqli
+
+# ---------------------------------------------------------------- types: data written through arguments
+types cpp-types
+  lang cpp
+  writes strcpy 1>0
+  writes strncpy 1>0
+  writes strcat 1>0
+  writes strncat 1>0
+  writes strlcpy 1>0
+  writes strlcat 1>0
+  writes wcscpy 1>0
+  writes wcscat 1>0
+  writes memcpy 1>0
+  writes memmove 1>0
+  writes sprintf 1+>0
+  writes snprintf 2+>0
+  writes vsprintf 1+>0
+  writes vsnprintf 2+>0
+  writes swprintf 1+>0
+  writes fgets 2>0
+  writes fgetws 2>0
+  writes fread 3>0
+  writes fscanf 0>2+
+  writes sscanf 0>2+
+  writes getline 2>0
+  writes getline 0>1
+  writes std.getline 0>1
+  writes *.getline 0>recv
+  writes *.read 0>recv
+  writes *.append 0>recv
+  writes *.push_back 0>recv
+  writes *.emplace_back 0>recv
+  writes *.insert *>recv
+  writes *.assign *>recv
+  writes *.str 0>recv
+  returns std.ifstream std.ifstream
+  returns std.ofstream std.ofstream
+  returns std.fstream std.fstream
+
+# ---------------------------------------------------------------- injection rules
+rule CPP-CMDI
+  lang cpp
+  kind taint
+  cwe CWE-78
+  severity critical
+  title OS command injection
+  sink system arg=0
+  sink std.system arg=0
+  sink popen arg=0
+  sink _popen arg=0
+  sink _wpopen arg=0
+  sink _wsystem arg=0
+  sink execl arg=*
+  sink execlp arg=*
+  sink execle arg=*
+  sink execv arg=*
+  sink execvp arg=*
+  sink execve arg=*
+  sink posix_spawn arg=2
+  sink posix_spawnp arg=2
+  sink WinExec arg=0
+  sink ShellExecuteA arg=2
+  sink ShellExecuteW arg=2
+  sink CreateProcessA arg=1
+  sink CreateProcessW arg=1
+  message Untrusted data reaches an operating-system command.
+  fix Avoid the shell: call execv/posix_spawn with a fixed program and an argument array, and validate each argument against an allowlist. Never pass input to system() or popen().
+
+rule CPP-FORMAT
+  lang cpp
+  kind taint
+  cwe CWE-134
+  severity high
+  title Format string injection
+  sink printf arg=0
+  sink wprintf arg=0
+  sink vprintf arg=0
+  sink fprintf arg=1
+  sink vfprintf arg=1
+  sink sprintf arg=1
+  sink vsprintf arg=1
+  sink snprintf arg=2
+  sink vsnprintf arg=2
+  sink syslog arg=1
+  sink err arg=1
+  sink warn arg=0
+  message Untrusted data is used as a printf-style format string, which can read or write memory (%x, %n).
+  fix Always pass a constant format: printf("%s", value) instead of printf(value).
+
+rule CPP-BUFFER
+  lang cpp
+  kind taint
+  cwe CWE-120
+  severity high
+  title Buffer overflow with untrusted data
+  sink strcpy arg=1
+  sink strcat arg=1
+  sink wcscpy arg=1
+  sink wcscat arg=1
+  sink sprintf arg=2 when=format-has-unbounded-string
+  sink vsprintf arg=2 when=format-has-unbounded-string
+  sink memcpy arg=2
+  sink memmove arg=2
+  sink strncpy arg=2
+  sink alloca arg=0
+  message Untrusted data controls how much is copied into a fixed-size buffer.
+  fix Use bounded copies with the destination size (snprintf(buf, sizeof buf, "%s", s), strlcpy), check lengths before memcpy, or use std::string.
+
+rule CPP-SQLI
+  lang cpp
+  kind taint
+  cwe CWE-89
+  severity high
+  title SQL injection
+  sink sqlite3_exec arg=1
+  sink sqlite3_prepare arg=1
+  sink sqlite3_prepare_v2 arg=1
+  sink sqlite3_prepare_v3 arg=1
+  sink sqlite3_prepare16_v2 arg=1
+  sink mysql_query arg=1
+  sink mysql_real_query arg=1
+  sink PQexec arg=1
+  sink PQexecParams arg=1
+  sink PQprepare arg=2
+  sink SQLExecDirect arg=1
+  sink SQLExecDirectA arg=1
+  sink SQLPrepare arg=1
+  sink *.exec arg=0 when=sql-like-string
+  sink *.execute arg=0 when=sql-like-string
+  sink *.exec0 arg=0 when=sql-like-string
+  sink *.exec1 arg=0 when=sql-like-string
+  sink QSqlQuery arg=0
+  sink *QSqlQuery.exec arg=0
+  sink *QSqlQuery.prepare arg=0
+  message Untrusted data is concatenated into a SQL statement.
+  fix Use prepared statements with bound parameters (sqlite3_prepare_v2 + sqlite3_bind_text, PQexecParams, mysql_stmt_*); never format values into the SQL text.
+
+rule CPP-PATH
+  lang cpp
+  kind taint
+  cwe CWE-22
+  severity high
+  title Path traversal
+  sink fopen arg=0
+  sink freopen arg=0
+  sink _wfopen arg=0
+  sink open arg=0
+  sink openat arg=1
+  sink creat arg=0
+  sink remove arg=0
+  sink unlink arg=0
+  sink rename arg=*
+  sink rmdir arg=0
+  sink mkdir arg=0
+  sink chmod arg=0
+  sink std.ifstream arg=0
+  sink std.ofstream arg=0
+  sink std.fstream arg=0
+  sink std.ifstream.open arg=0
+  sink std.ofstream.open arg=0
+  sink std.fstream.open arg=0
+  sink std.filesystem.remove arg=0
+  sink std.filesystem.remove_all arg=0
+  sink CreateFileA arg=0
+  sink CreateFileW arg=0
+  sink DeleteFileA arg=0
+  sink DeleteFileW arg=0
+  message A file path is built from untrusted data.
+  fix Strip directories (basename / std::filesystem::path::filename), join with a fixed base directory, then check the canonical path (realpath / std::filesystem::weakly_canonical) still starts with the base.
+
+rule CPP-SSRF
+  lang cpp
+  kind taint
+  cwe CWE-918
+  severity high
+  title Server-side request forgery
+  sink curl_easy_setopt arg=2 when=curl-url-option
+  message An outbound request is made to a URL controlled by untrusted data.
+  fix Parse the URL, require https, check the host against an allowlist, and restrict CURLOPT_PROTOCOLS_STR / CURLOPT_REDIR_PROTOCOLS_STR to https.
+
+rule CPP-DLOPEN
+  lang cpp
+  kind taint
+  cwe CWE-114
+  severity high
+  title Library loaded from untrusted path
+  sink dlopen arg=0
+  sink LoadLibraryA arg=0
+  sink LoadLibraryW arg=0
+  sink LoadLibraryExA arg=0
+  sink LoadLibraryExW arg=0
+  message Untrusted data selects a shared library that gets loaded and executed.
+  fix Load libraries only from fixed absolute paths or an allowlist of names.
+
+# ---------------------------------------------------------------- configuration rules
+rule CPP-GETS
+  lang cpp
+  kind pattern
+  cwe CWE-242
+  severity high
+  title Use of gets()
+  match gets
+  match _getws
+  message gets() cannot limit the input length and always risks a buffer overflow.
+  fix Use fgets(buf, sizeof buf, stdin) or std::getline.
+
+rule CPP-SCANF-UNBOUNDED
+  lang cpp
+  kind pattern
+  cwe CWE-120
+  severity medium
+  title Unbounded %s in scanf
+  match scanf when=format-has-unbounded-string
+  match fscanf when=format-has-unbounded-string
+  match sscanf when=format-has-unbounded-string
+  message A %s or %[ conversion without a width can overflow the destination buffer.
+  fix Give every string conversion a width one less than the buffer size, e.g. scanf("%63s", buf) for char buf[64].
+
+rule CPP-SECRET
+  lang cpp
+  kind pattern
+  cwe CWE-798
+  severity high
+  title Hard-coded secret
+  match @hardcoded-secret
+  message A password, key or token is hard-coded in source.
+  fix Read it from the environment or a secret store at runtime and rotate the exposed value.
+
+rule CPP-WEAK-HASH
+  lang cpp
+  kind pattern
+  cwe CWE-328
+  severity medium
+  title Weak hash algorithm
+  match MD5 when=always
+  match MD5_Init when=always
+  match MD4 when=always
+  match SHA1 when=always
+  match SHA1_Init when=always
+  match EVP_md5 when=always
+  match EVP_sha1 when=always
+  message MD5/SHA-1 is used, which is unsuitable for passwords or integrity.
+  fix Use SHA-256 or stronger (EVP_sha256), and Argon2/bcrypt/scrypt for passwords.
+
+rule CPP-WEAK-CIPHER
+  lang cpp
+  kind pattern
+  cwe CWE-327
+  severity medium
+  title Weak or misused cipher
+  match EVP_des_* when=always
+  match EVP_rc4* when=always
+  match EVP_bf_* when=always
+  match EVP_aes_*_ecb when=always
+  match DES_* when=always
+  message A broken cipher (DES, RC4, Blowfish) or ECB mode is used.
+  fix Use AES-GCM (EVP_aes_256_gcm) with a random IV per message.
+
+rule CPP-WEAK-RANDOM
+  lang cpp
+  kind pattern
+  cwe CWE-330
+  severity low
+  title Insecure randomness for a security value
+  match rand when=security-context
+  match random when=security-context
+  match srand when=security-context
+  message rand()/random() is predictable but is used for what looks like a token, password or key.
+  fix Use a cryptographic generator: getrandom(), RAND_bytes, or std::random_device feeding a CSPRNG.

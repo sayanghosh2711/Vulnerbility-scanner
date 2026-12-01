@@ -34,6 +34,9 @@ def triage(findings, client, threshold=0.85, log=None, mode="advisory", audit_pa
     audit = open(audit_path, "w", encoding="utf-8") if audit_path else None
     started = time.perf_counter()
     for f in findings:
+        if f.get("suppression"):
+            stats["already_suppressed"] = stats.get("already_suppressed", 0) + 1
+            continue
         lines = _lines_for(f, cache)
         others = {}
         for s in f.get("path", []):

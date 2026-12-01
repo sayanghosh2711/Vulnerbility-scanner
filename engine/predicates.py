@@ -7,6 +7,8 @@ Each takes the call context built by the taint engine:
 """
 from __future__ import annotations
 
+import re
+
 from .ir import dotted, str_value
 
 
@@ -114,12 +116,69 @@ def jwt_alg_none(ctx):
     return "none" in [s.lower() for s in _list_strs(_obj_get(opts, "algorithms"))]
 
 
+def always(ctx):
+    return True
+
+
+def format_has_unbounded_string(ctx):
+    """A literal format argument with %s or %[ and no field width (scanf/sprintf families)."""
+    for a in ctx["args"]:
+        fmt = str_value(a)
+        if fmt and re.search(r"%(?!%)[-+ #0]*\*?(?:s|\[|ls|S)", fmt):
+            return True
+    return False
+
+
+def curl_url_option(ctx):
+    opt = ctx["args"][1] if len(ctx["args"]) > 1 else None
+    name = (dotted(opt) or "") if opt else ""
+    return name.split(".")[-1] in ("CURLOPT_URL", "CURLOPT_PROXY", "CURLOPT_REFERER")
+
+
+XXE_SAFE = re.compile(r"disallow-doctype-decl|ACCESS_EXTERNAL_DTD|external-general-entities\W+false|"
+                      r"setExpandEntityReferences\(\s*false|SUPPORT_DTD\W+false|IS_SUPPORTING_EXTERNAL_ENTITIES\W+false",
+                      re.I)
+
+
+def java_xxe_unsafe(ctx):
+    """True unless this file hardens its XML parsers (disallow-doctype-decl, ACCESS_EXTERNAL_DTD, ...)."""
+    text = "\n".join(ctx["an"].m.lines)
+    return not XXE_SAFE.search(text)
+
+
+def weak_cipher_name(ctx):
+    name = str_value(ctx["args"][0]) if ctx["args"] else None
+    if not name:
+        return False
+    n = name.upper()
+    return bool(re.match(r"^(DES|DESEDE|3DES|RC2|RC4|ARCFOUR|BLOWFISH)\b", n)) or "/ECB/" in n or n == "AES"
+
+
+SECURITY_WORDS = re.compile(r"token|passw|secret|nonce|salt|session|otp|key|csrf|reset|captcha|auth", re.I)
+
+
+def security_context(ctx):
+    """The call sits on a line or in a function whose names suggest a security value."""
+    an, line = ctx["an"], ctx["call"]["line"]
+    text = an.m.lines[line - 1] if 0 < line <= len(an.m.lines) else ""
+    return bool(SECURITY_WORDS.search(text) or (an.fn and SECURITY_WORDS.search(an.fn["name"])))
+
+
+def jackson_default_typing(ctx):
+    text = "\n".join(ctx["an"].m.lines)
+    return bool(re.search(r"enableDefaultTyping|activateDefaultTyping|@JsonTypeInfo\s*\(\s*use\s*=\s*JsonTypeInfo\.Id\.CLASS",
+                          text))
+
+
 PREDICATES = {
     "shell-true": shell_true, "yaml-unsafe": yaml_unsafe, "lxml-unsafe-parser": lxml_unsafe_parser,
     "sax-external-entities": sax_external_entities, "libxml-noent": libxml_noent, "html-string": html_string,
     "sql-like-string": sql_like_string, "js-shell-option": js_shell_option, "string-arg": string_arg,
     "not-usedforsecurity-false": not_usedforsecurity_false, "pyjwt-unverified": pyjwt_unverified,
-    "weak-hash-name": weak_hash_name, "jwt-alg-none": jwt_alg_none,
+    "weak-hash-name": weak_hash_name, "jwt-alg-none": jwt_alg_none, "always": always,
+    "format-has-unbounded-string": format_has_unbounded_string, "curl-url-option": curl_url_option,
+    "java-xxe-unsafe": java_xxe_unsafe, "weak-cipher-name": weak_cipher_name, "security-context": security_context,
+    "jackson-default-typing": jackson_default_typing,
 }
 
 
